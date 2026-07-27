@@ -43,4 +43,35 @@ causation, gated by human judgment.**
 
 ## Reflection — AFTER the build
 
-*(to be written immediately after the worked run — intentionally empty at prediction time)*
+- **Recorded:** 2026-07-27 ~12:45 EDT, immediately after the worked run
+
+### What actually happened, against each prediction
+
+- **Mid-rank instability (predicted 80%) — happened.** 8 of 12 funded gigs are ⚠-unstable;
+  the bottom of the funded set sits at P(funded) 38–40% under ±20% weight noise. The margin
+  between last-funded and first-unfunded is exactly where the engine cannot rank.
+- **Pay-visibility bias (predicted 75%) — happened, harder than expected.** Selection rate
+  30.8% for pay-stated vs 9.0% for unstated — a 0.29 parity ratio. I predicted the direction
+  but not the size.
+- **Causal verdict "Rung 1 only" (predicted 90%) — happened.** Zero outcome data anywhere in
+  the pipeline; the report's verdict is correlation dressed as causation, gated by a human.
+- **Ran end-to-end tonight without a rewrite (predicted 70%) — happened**, one victim-selection
+  bug in the adversarial harness aside.
+
+### Where my prediction was wrong
+
+I predicted the hardest failure would be `ai_fit` noise. The *actual* hardest failure was
+upstream of every signal: **RemoteOK's API returns things that are not jobs at all** — a DevTube
+video page, an on-site machine-shop shift in California, "Starbucks" as a posting. My entire
+prediction assumed the records were jobs and argued about how to weigh them. The GIGO failure
+mode I did not predict outranked all four failure modes I did. (ai_fit still delivered — the
+Temu "web task" sales job — but as the *second* biggest problem.)
+
+### What this says about my calibration
+
+I calibrate reasonably on failures *inside* the model (all four numbered predictions landed)
+and poorly on failures *of the input's ontology* — I never assigned probability to "the dataset
+contains non-jobs." The lesson matches the course's premise: the errors you enumerate are the
+ones you already half-expect; the expensive error is the category you didn't put on the list.
+Next prediction I write gets an explicit "the data is not what it claims to be" line with its
+own probability.

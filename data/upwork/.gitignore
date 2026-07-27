@@ -10,3 +10,17 @@
 !.gitignore
 !README.md
 !gigs.sample.json
+
+# A07 (INFO 7375) reproducibility snapshots — PUBLIC job postings from open APIs
+# (RemoteOK, Remotive), no personal data; committed so graders can rerun the
+# allocator byte-for-byte without depending on the live APIs:
+!gigs.remoteok.json
+!gigs.remotive-full.json
+!gigs.gated.json
+!gigs.gated-rejects.json
+!gigs.gated.evidence.json
+!gigs.adversarial.json
+!gigs.adversarial.evidence.json
+!adversarial-victim.json
+!hour-allocation.json
+!hour-allocation.md

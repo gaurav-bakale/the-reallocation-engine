@@ -191,3 +191,12 @@ private emails, or sensitive application notes.
 - **Verified vs inferred:** `pay` = record; `client_trust` + `liveness` = neutral defaults (not verified); `ai_fit` = heuristic model-judgment (heaviest weight 0.45); `time_fit` = parsed (mis-fired).
 - **Defects found:** (1) loose deadline parser → false 0-day gates; (2) `ai_fit` over-rates and no counter-signal on this source → over-applies (Head of Sales / QA Rater / Writer scored Apply).
 - **Stage:** RUNNABLE-SAMPLE. Open `[TODO]`: live Upwork pull, real `ai_fit` Claude call, effort model, weight tuning. Mode file `recipes/freelance-gig-triage.md`; write-ups under `assignments/submissions/gaurav-bakale/`. Private outputs gitignored; not committed.
+
+## 2026-07-27 — hours-allocator (A07: reallocation tool, audited) — INFO 7375
+
+- **Recipe/tool:** `scripts/allocate/hours-allocator.mjs` (new) + `scripts/allocate/gigo-gate.mjs` (new) + `--remoteok` source added to `scripts/upwork/ingest.mjs`.
+- **Inputs:** live pulls 2026-07-27 — RemoteOK (100 postings) + Remotive (36; API now hard-capped at 36 regardless of limit/category). Merged 136 → GIGO gate → 129.
+- **Runs:** gate (7 rejected: Q1×4, Q3×2, Q4×1 — RemoteOK returns scraped non-jobs); allocation of 10h across 129 gigs → 12 funded, 14 moves vs newest-first baseline, 8/12 ⚠-unstable under MC (500 draws, seed 7); fairness check (funded rate 30.8% pay-stated vs 9.0% unstated, parity 0.29); adversarial keyword-stuffing (8 words flipped "Graduate Analyst" into the funded set, stealing 0.5h).
+- **Outputs:** `data/upwork/hour-allocation.{json,md}` (P5 pair, status PENDING_HUMAN_APPROVAL), `gigs.gated-rejects.json`, validation report `assignments/submissions/gaurav-bakale/Bakale_Gaurav_ReallocationEngine.md`, frictional journal (prediction committed pre-build at 3397e50).
+- **Result:** tool runs end-to-end; hard stop implemented (no execution path exists; `--approve-by` records a named human). Honest verdict logged: allocation is Rung-1 correlational — no outcome data.
+- **Open issues:** GIGO gate leaks one-word junk titles ("Starbucks"); ai_fit still keyword-level (Temu "web task" false positive funded 1.5h); no bid-outcome feedback loop yet.

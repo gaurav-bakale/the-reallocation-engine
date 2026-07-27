@@ -189,6 +189,43 @@ async function fetchRemotive({ limit = 100, jobTypes = ['contract', 'freelance',
   return jobs.map(remotiveToRawGig);
 }
 
+// ── RemoteOK live source (open API, no key; attribution: remoteok.com) ───────
+// Salaries are ANNUAL min/max for mostly full-time roles — we derive an hourly
+// equivalent (mid / 2080) so the pay signal stays comparable to gig rates. That
+// derivation is a documented transformation, not a record read straight off the
+// posting; the raw file keeps the original salary_min/max for audit.
+function remoteokToRawGig(job) {
+  const desc = htmlToText(job.description);
+  const text = `${job.position} ${(job.tags || []).join(' ')} ${desc}`;
+  const lo = num(job.salary_min);
+  const hi = num(job.salary_max);
+  let budget = { type: 'unknown' };
+  if (lo || hi) {
+    const midAnnual = ((lo || hi) + (hi || lo)) / 2;
+    budget = { type: 'hourly', rate_usd: Math.round(midAnnual / 2080), derived_from: `annual $${lo ?? '?'}–$${hi ?? '?'}` };
+  }
+  return {
+    gig_id: `remoteok-${job.id}`,
+    title: job.position,
+    url: job.url,
+    posted_at: (job.date || '').slice(0, 10),
+    source_platform: 'remoteok',
+    category: inferCategory(text),
+    budget,
+    client: { payment_verified: null, source: `remoteok: ${job.company}` },
+    proposals: null,
+    deadline_days: parseDeadline(desc),
+    open: true,
+    description: desc.slice(0, 500),
+  };
+}
+async function fetchRemoteok() {
+  const res = await fetch('https://remoteok.com/api', { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`RemoteOK fetch failed: ${res.status} ${res.statusText}`);
+  const json = await res.json();
+  return json.filter((j) => j && typeof j === 'object' && j.position).map(remoteokToRawGig);
+}
+
 // ── Reddit r/forhire live source (no auth) — kept; currently 403s server IPs ──
 function redditToRawGig(post) {
   const text = `${post.title} ${post.selftext || ''}`;
@@ -226,9 +263,10 @@ function argVal(args, flag, def) { const i = args.indexOf(flag); return i >= 0 ?
 async function main() {
   const args = process.argv.slice(2);
   const source = args.includes('--remotive') ? 'remotive'
-    : args.includes('--reddit') ? 'reddit'
-      : args.includes('--sample') ? 'sample'
-        : argVal(args, '--source', 'file');
+    : args.includes('--remoteok') ? 'remoteok'
+      : args.includes('--reddit') ? 'reddit'
+        : args.includes('--sample') ? 'sample'
+          : argVal(args, '--source', 'file');
   const limit = Number(argVal(args, '--limit', '100'));
 
   let rawGigs;
@@ -242,6 +280,15 @@ async function main() {
     rawGigs = await fetchRemotive({ limit, jobTypes });
     outDefault = 'data/upwork/gigs.remotive.evidence.json';
     const rawOut = argVal(args, '--raw-out', 'data/upwork/gigs.remotive.json');
+    fs.mkdirSync(path.dirname(rawOut), { recursive: true });
+    fs.writeFileSync(rawOut, JSON.stringify(rawGigs, null, 2));
+    console.log(`  ${rawGigs.length} gig(s) → ${rawOut}`);
+  } else if (source === 'remoteok') {
+    inLabel = 'remoteok (live; all job types — salaries derived annual→hourly)';
+    console.log('Fetching RemoteOK jobs…');
+    rawGigs = await fetchRemoteok();
+    outDefault = 'data/upwork/gigs.remoteok.evidence.json';
+    const rawOut = argVal(args, '--raw-out', 'data/upwork/gigs.remoteok.json');
     fs.mkdirSync(path.dirname(rawOut), { recursive: true });
     fs.writeFileSync(rawOut, JSON.stringify(rawGigs, null, 2));
     console.log(`  ${rawGigs.length} gig(s) → ${rawOut}`);

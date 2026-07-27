@@ -1,0 +1,58 @@
+[
+  {
+    "gig_id": "remoteok-1135489",
+    "title": "Joe Armstrong",
+    "source": "data/upwork/gigs.remoteok.json",
+    "failed": [
+      "Q3-not-boilerplate"
+    ]
+  },
+  {
+    "gig_id": "remoteok-1135485",
+    "title": "Management",
+    "source": "data/upwork/gigs.remoteok.json",
+    "failed": [
+      "Q3-not-boilerplate"
+    ]
+  },
+  {
+    "gig_id": "remoteok-1135437",
+    "title": "General Shop",
+    "source": "data/upwork/gigs.remoteok.json",
+    "failed": [
+      "Q4-actually-remote"
+    ]
+  },
+  {
+    "gig_id": "remoteok-1135435",
+    "title": "We are\nfearless pioneers\nopen for any kind",
+    "source": "data/upwork/gigs.remoteok.json",
+    "failed": [
+      "Q1-title-shape"
+    ]
+  },
+  {
+    "gig_id": "remoteok-1135420",
+    "title": "RSM",
+    "source": "data/upwork/gigs.remoteok.json",
+    "failed": [
+      "Q1-title-shape"
+    ]
+  },
+  {
+    "gig_id": "remoteok-1135416",
+    "title": "No",
+    "source": "data/upwork/gigs.remoteok.json",
+    "failed": [
+      "Q1-title-shape"
+    ]
+  },
+  {
+    "gig_id": "remoteok-1135378",
+    "title": "Consultor para estrategia de SBC de Primera Infancia Program",
+    "source": "data/upwork/gigs.remoteok.json",
+    "failed": [
+      "Q1-title-shape"
+    ]
+  }
+]

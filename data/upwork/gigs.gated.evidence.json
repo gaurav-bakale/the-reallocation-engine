@@ -1,0 +1,4001 @@
+[
+  {
+    "gig_id": "remoteok-1135440",
+    "title": "Graduate Analyst",
+    "url": "https://remoteOK.com/remote-jobs/remote-graduate-analyst-renewable-careers-1135440",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.6,
+      "source": "model-judgment",
+      "note": "design task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Renewable Careers)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135424",
+    "title": "Current Vacancies",
+    "url": "https://remoteOK.com/remote-jobs/remote-current-vacancies-anderson-stewart-castings-1135424",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Anderson Stewart Castings)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135427",
+    "title": "Why Join Us",
+    "url": "https://remoteOK.com/remote-jobs/remote-why-join-us-anderson-stewart-castings-1135427",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Anderson Stewart Castings)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135426",
+    "title": "Join the Family",
+    "url": "https://remoteOK.com/remote-jobs/remote-join-the-family-zen-sushi-to-go-1135426",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Zen Sushi to Go)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135430",
+    "title": "Walgreens",
+    "url": "https://remoteOK.com/remote-jobs/remote-walgreens-world-veterans-1135430",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: World Veterans)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135431",
+    "title": "Starbucks",
+    "url": "https://remoteOK.com/remote-jobs/remote-starbucks-world-veterans-1135431",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.6,
+      "source": "model-judgment",
+      "note": "design task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: World Veterans)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135432",
+    "title": "ALL JOBS",
+    "url": "https://remoteOK.com/remote-jobs/remote-all-jobs-a-r-t-monbat-1135432",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: A.R.T. Monbat)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135423",
+    "title": "Book recommendation",
+    "url": "https://remoteOK.com/remote-jobs/remote-book-recommendation-level-20-netherlands-1135423",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Level 20 Netherlands)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135433",
+    "title": "https brokehipster.com listings lloyds bank",
+    "url": "https://remoteOK.com/remote-jobs/remote-https-brokehipster-com-listings-lloyds-bank-broke-hipster-1135433",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Broke Hipster)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135436",
+    "title": "URBAN",
+    "url": "https://remoteOK.com/remote-jobs/remote-urban-viniluxx-1135436",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Viniluxx)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135425",
+    "title": "No open roles right now",
+    "url": "https://remoteOK.com/remote-jobs/remote-no-open-roles-right-now-public-health-bureau-1135425",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Public Health Bureau)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135414",
+    "title": "Technical Recruiter 2026 New Graduate",
+    "url": "https://remoteOK.com/remote-jobs/remote-technical-recruiter-2026-new-graduate-radiant-industries-1135414",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.3,
+      "source": "record",
+      "note": "hourly $0/h"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Radiant Industries)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135443",
+    "title": "Executive Assistant",
+    "url": "https://remoteOK.com/remote-jobs/remote-executive-assistant-16vc-1135443",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: 16VC)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135428",
+    "title": "Hawg Ops",
+    "url": "https://remoteOK.com/remote-jobs/remote-hawg-ops-airmen-coders-1135428",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Airmen Coders)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135415",
+    "title": "Skip content",
+    "url": "https://remoteOK.com/remote-jobs/remote-skip-content-airmen-coders-1135415",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.55,
+      "source": "model-judgment",
+      "note": "writing task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Airmen Coders)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135451",
+    "title": "Dubai UAE",
+    "url": "https://remoteOK.com/remote-jobs/remote-dubai-uae-1135451",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: å¯é»ä¹å½éè´¸æï¼ä¸æµ·ï¼æéå¬å¸)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135421",
+    "title": "Analista de Projetos Jr",
+    "url": "https://remoteOK.com/remote-jobs/remote-analista-de-projetos-jr-sulamerica-1135421",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.6,
+      "source": "model-judgment",
+      "note": "design task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: SulAmÃ©rica)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135413",
+    "title": "Join Our Team",
+    "url": "https://remoteOK.com/remote-jobs/remote-join-our-team-warwick-valley-chamber-of-cmrc-1135413",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Warwick Valley Chamber Of Cmrc)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135418",
+    "title": "Come and join us",
+    "url": "https://remoteOK.com/remote-jobs/remote-come-and-join-us-innovation-university-hospitals-tees-1135418",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Innovation @ University Hospitals Tees)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135419",
+    "title": "Widen the circle",
+    "url": "https://remoteOK.com/remote-jobs/remote-widen-the-circle-the-shapeshifter-1135419",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.6,
+      "source": "model-judgment",
+      "note": "design task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: the Shapeshifter)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135438",
+    "title": "Drafter Expertise AutoCAD Revit Lumion and SketchUp",
+    "url": "https://remoteOK.com/remote-jobs/remote-drafter-expertise-autocad-revit-lumion-and-sketchup-myva-support-myvas-1135438",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.6,
+      "source": "model-judgment",
+      "note": "design task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: MyVA Support (MyVAS))"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135439",
+    "title": "Architectural Interior Designer",
+    "url": "https://remoteOK.com/remote-jobs/remote-architectural-interior-designer-myva-support-myvas-1135439",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.85,
+      "source": "model-judgment",
+      "note": "slides task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: MyVA Support (MyVAS))"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135417",
+    "title": "Field Technician",
+    "url": "https://remoteOK.com/remote-jobs/remote-field-technician-nexy-1135417",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Nexy)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135469",
+    "title": "Terri Jago",
+    "url": "https://remoteOK.com/remote-jobs/remote-terri-jago-snymans-incorporated-1135469",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Snymans Incorporated)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135412",
+    "title": "THOUGHTFUL NAVIGATOR",
+    "url": "https://remoteOK.com/remote-jobs/remote-thoughtful-navigator-heather-hill-coaching-amp-consultancy-1135412",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Heather Hill Coaching &amp; Consultancy)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135405",
+    "title": "Architect CAD & Construction Documentation",
+    "url": "https://remoteOK.com/remote-jobs/remote-architect-cad-construction-documentation-yo-it-consulting-1135405",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.82,
+      "source": "model-judgment",
+      "note": "writing task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: YO IT Consulting)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135404",
+    "title": "Content Producer",
+    "url": "https://remoteOK.com/remote-jobs/remote-content-producer-designmeshai-1135404",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.55,
+      "source": "model-judgment",
+      "note": "writing task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: DesignMeshAI)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135441",
+    "title": "Freelance Photo Retoucher",
+    "url": "https://remoteOK.com/remote-jobs/remote-freelance-photo-retoucher-catbird-nyc-1135441",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Catbird NYC)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135398",
+    "title": "Operations Specialist",
+    "url": "https://remoteOK.com/remote-jobs/remote-operations-specialist-sezzle-1135398",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Sezzle)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135397",
+    "title": "NegÃ³cios Analista de SoluÃ§Ãµes de NegÃ³cios JÃºnior",
+    "url": "https://remoteOK.com/remote-jobs/remote-negocios-analista-de-solucoes-de-negocios-junior-totvs-1135397",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: TOTVS)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135393",
+    "title": "IT Support Analyst",
+    "url": "https://remoteOK.com/remote-jobs/remote-it-support-analyst-work-force-nexus-1135393",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Work Force Nexus)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135453",
+    "title": "Non Executive Director",
+    "url": "https://remoteOK.com/remote-jobs/remote-non-executive-director-ambulance-provident-fund-limited-1135453",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Ambulance Provident Fund Limited)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135407",
+    "title": "Hand Assembly",
+    "url": "https://remoteOK.com/remote-jobs/remote-hand-assembly-lsn-1135407",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Lsn)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135399",
+    "title": "Trabaja TODO Remoto Asesor de AtenciÃ³n al cliente y crosseling",
+    "url": "https://remoteOK.com/remote-jobs/remote-trabaja-todo-remoto-asesor-de-atencion-al-cliente-y-crosseling-entelconnect-1135399",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: EntelConnect)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135389",
+    "title": "Enterprise Account Executive",
+    "url": "https://remoteOK.com/remote-jobs/remote-enterprise-account-executive-career-1135389",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.85,
+      "source": "model-judgment",
+      "note": "slides task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: career)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135387",
+    "title": "Brand Content & Communications Associate Manager",
+    "url": "https://remoteOK.com/remote-jobs/remote-brand-content-communications-associate-manager-fuseglobal-1135387",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: FuseGlobal)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135401",
+    "title": "PROJECT SOVEREIGNTY",
+    "url": "https://remoteOK.com/remote-jobs/remote-project-sovereignty-conceptmonkey-product-amp-innovation-services-sebastian-benderoth-1135401",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: conceptMonkey | Product &amp; Innovation Services - Sebastian Benderoth)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135400",
+    "title": "I want all the money",
+    "url": "https://remoteOK.com/remote-jobs/remote-i-want-all-the-money-something-awful-1135400",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Something Awful)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135408",
+    "title": "Job hunting indecision",
+    "url": "https://remoteOK.com/remote-jobs/remote-job-hunting-indecision-something-awful-1135408",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Something Awful)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135383",
+    "title": "Brand Designer",
+    "url": "https://remoteOK.com/remote-jobs/remote-brand-designer-co-star-1135383",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: CoâStar)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135377",
+    "title": "Analista de Suporte N1 JR",
+    "url": "https://remoteOK.com/remote-jobs/remote-analista-de-suporte-n1-jr-oto-crm-1135377",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Oto CRM)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135391",
+    "title": "Take the initiative",
+    "url": "https://remoteOK.com/remote-jobs/remote-take-the-initiative-trainvac-1135391",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Trainvac)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135385",
+    "title": "Ecommerce Specialist",
+    "url": "https://remoteOK.com/remote-jobs/remote-ecommerce-specialist-huntress-talent-1135385",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Huntress Talent)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135382",
+    "title": "Creative Project Manager",
+    "url": "https://remoteOK.com/remote-jobs/remote-creative-project-manager-museum-of-ice-cream-1135382",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: MUSEUM OF ICE CREAM)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135380",
+    "title": "Social Community Representative",
+    "url": "https://remoteOK.com/remote-jobs/remote-social-community-representative-celsius-1135380",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: CELSIUS)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135379",
+    "title": "People Operations Specialist",
+    "url": "https://remoteOK.com/remote-jobs/remote-people-operations-specialist-blackthorn-1135379",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Blackthorn)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135384",
+    "title": "Head of Operations",
+    "url": "https://remoteOK.com/remote-jobs/remote-head-of-operations-opentrack-1135384",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: OpenTrack)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135376",
+    "title": "Marketing Designer",
+    "url": "https://remoteOK.com/remote-jobs/remote-marketing-designer-albo-1135376",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: albo)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135444",
+    "title": "Content Creator DAZN",
+    "url": "https://remoteOK.com/remote-jobs/remote-content-creator-dazn-dazn-1135444",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: DAZN)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "comfortable (15d)"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135381",
+    "title": "VP of Strategic Partnerships &amp; Growth",
+    "url": "https://remoteOK.com/remote-jobs/remote-vp-of-strategic-partnerships-amp-growth-healthcorps-1135381",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: HealthCorps)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135370",
+    "title": "We don't currently have any open roles",
+    "url": "https://remoteOK.com/remote-jobs/remote-we-dont-currently-have-any-open-roles-vet-vision-ai-1135370",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.55,
+      "source": "model-judgment",
+      "note": "writing task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Vet Vision AI)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135365",
+    "title": "https phase.community job_role physical fitness",
+    "url": "https://remoteOK.com/remote-jobs/remote-https-phase-community-job-role-physical-fitness-phase-1135365",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: PHASE)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135366",
+    "title": "https phase.community job_role teachers",
+    "url": "https://remoteOK.com/remote-jobs/remote-https-phase-community-job-role-teachers-phase-1135366",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: PHASE)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135368",
+    "title": "Officer",
+    "url": "https://remoteOK.com/remote-jobs/remote-officer-lupin-1135368",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Lupin)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135446",
+    "title": "Customer Support",
+    "url": "https://remoteOK.com/remote-jobs/remote-customer-support-talenticlix-1135446",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Talenticlix)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135353",
+    "title": "Chief Operating Officer",
+    "url": "https://remoteOK.com/remote-jobs/remote-chief-operating-officer-berni-and-mick-ireland-1135353",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Berni and Mick Ireland)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135429",
+    "title": "Caretaker",
+    "url": "https://remoteOK.com/remote-jobs/remote-caretaker-discovery-parks-1135429",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Discovery Parks)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135343",
+    "title": "Clinical Pharmacist",
+    "url": "https://remoteOK.com/remote-jobs/remote-clinical-pharmacist-walrus-health-1135343",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.6,
+      "source": "model-judgment",
+      "note": "design task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Walrus Health)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135350",
+    "title": "Freelance 3D Architectural Modeller UK Hours",
+    "url": "https://remoteOK.com/remote-jobs/remote-freelance-3d-architectural-modeller-uk-hours-cgconnect-1135350",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: CGconnect)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135338",
+    "title": "Project Coordinator",
+    "url": "https://remoteOK.com/remote-jobs/remote-project-coordinator-outsource-access-careers-1135338",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Outsource Access Careers)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135337",
+    "title": "Math Teacher",
+    "url": "https://remoteOK.com/remote-jobs/remote-math-teacher-mathemagis-singapore-maths-1135337",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: MatheMagis Singapore Maths)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135336",
+    "title": "Australian Bookkeeping Assistant",
+    "url": "https://remoteOK.com/remote-jobs/remote-australian-bookkeeping-assistant-24x7-direct-1135336",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: 24x7 Direct)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135445",
+    "title": "Safety Data Analyst",
+    "url": "https://remoteOK.com/remote-jobs/remote-safety-data-analyst-skywest-airlines-1135445",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: SkyWest Airlines)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135386",
+    "title": "Paralegal",
+    "url": "https://remoteOK.com/remote-jobs/remote-paralegal-giga-energy-1135386",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Giga Energy)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135406",
+    "title": "Architect CAD &amp; Construction Documentation",
+    "url": "https://remoteOK.com/remote-jobs/remote-architect-cad-amp-construction-documentation-yo-it-consulting-1135406",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "database task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: YO IT Consulting)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135340",
+    "title": "Product Designer",
+    "url": "https://remoteOK.com/remote-jobs/remote-product-designer-flint-1135340",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.85,
+      "source": "model-judgment",
+      "note": "slides task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Flint)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135344",
+    "title": "Executive Assistant",
+    "url": "https://remoteOK.com/remote-jobs/remote-executive-assistant-ritual-adsr-1135344",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.82,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Ritual AdsÂ®)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135334",
+    "title": "Analista de Infraestrutura Pleno DevOps",
+    "url": "https://remoteOK.com/remote-jobs/remote-analista-de-infraestrutura-pleno-devops-melhor-envio-1135334",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Melhor Envio)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135333",
+    "title": "ADVPL JÃºnior",
+    "url": "https://remoteOK.com/remote-jobs/remote-advpl-junior-totvs-1135333",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: TOTVS)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135332",
+    "title": "Suporte N1 REMOTO",
+    "url": "https://remoteOK.com/remote-jobs/remote-suporte-n1-remoto-spread-tecnologia-1135332",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Spread Tecnologia)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135330",
+    "title": "Manager International Customer Supply Chain rhode",
+    "url": "https://remoteOK.com/remote-jobs/remote-manager-international-customer-supply-chain-rhode-e-l-f-beauty-1135330",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.85,
+      "source": "model-judgment",
+      "note": "slides task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: e.l.f. Beauty)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135329",
+    "title": "Junior Procurement Specialist",
+    "url": "https://remoteOK.com/remote-jobs/remote-junior-procurement-specialist-ubq-io-1135329",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: UBQ.io)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135325",
+    "title": "Compliance Administrator",
+    "url": "https://remoteOK.com/remote-jobs/remote-compliance-administrator-work-force-nexus-1135325",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Work Force Nexus)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135323",
+    "title": "Performance Marketing Lead",
+    "url": "https://remoteOK.com/remote-jobs/remote-performance-marketing-lead-get-in-good-nick-1135323",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Get In Good Nick)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135317",
+    "title": "Profesor a Online para NiÃ±os y Adolescentes",
+    "url": "https://remoteOK.com/remote-jobs/remote-profesor-a-online-para-ninos-y-adolescentes-tus-media-1135317",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.6,
+      "source": "model-judgment",
+      "note": "design task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: TUS Media)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135363",
+    "title": "HOW DO I PREVENT COOKIES FROM SPREADING DURING BAKING",
+    "url": "https://remoteOK.com/remote-jobs/remote-how-do-i-prevent-cookies-from-spreading-during-baking-the-sweetery-1135363",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: The Sweetery)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135362",
+    "title": "How Keep Your PiesÂ FromÂ Getting Soggy BottomsÂ",
+    "url": "https://remoteOK.com/remote-jobs/",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: The Sweetery)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135341",
+    "title": "Patient Experience Coordinator",
+    "url": "https://remoteOK.com/remote-jobs/remote-patient-experience-coordinator-sunrise-1135341",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Sunrise)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "comfortable (20d)"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135339",
+    "title": "Onboarding Specialist",
+    "url": "https://remoteOK.com/remote-jobs/remote-onboarding-specialist-innergy-1135339",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: INNERGY)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135388",
+    "title": "Animal Cruelty Case Specialist",
+    "url": "https://remoteOK.com/remote-jobs/remote-animal-cruelty-case-specialist-rose-klein-amp-marias-1135388",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Rose, Klein &amp; Marias)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135392",
+    "title": "Team Member",
+    "url": "https://remoteOK.com/remote-jobs/remote-team-member-taco-boy-1135392",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Taco Boy)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135306",
+    "title": "Executive Assistant",
+    "url": "https://remoteOK.com/remote-jobs/remote-executive-assistant-the-mom-project-1135306",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: The Mom Project)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135342",
+    "title": "Executive Assistant",
+    "url": "https://remoteOK.com/remote-jobs/remote-executive-assistant-onlinejobs-ph-1135342",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.85,
+      "source": "model-judgment",
+      "note": "slides task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: OnlineJobs.PH)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135298",
+    "title": "Neuroscientist â Fully",
+    "url": "https://remoteOK.com/remote-jobs/remote-neuroscientist-fully-cotrain-1135298",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: CoTrain)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135297",
+    "title": "Proofreader",
+    "url": "https://remoteOK.com/remote-jobs/remote-proofreader-masteryprep-1135297",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.82,
+      "source": "model-judgment",
+      "note": "writing task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: MasteryPrep)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135308",
+    "title": "Front of House Scoopers Albury",
+    "url": "https://remoteOK.com/remote-jobs/remote-front-of-house-scoopers-albury-augustus-gelatery-1135308",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Augustus Gelatery)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135312",
+    "title": "Front of House Scoopers Wagga Wagga",
+    "url": "https://remoteOK.com/remote-jobs/remote-front-of-house-scoopers-wagga-wagga-augustus-gelatery-1135312",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Augustus Gelatery)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135304",
+    "title": "Operations Coordinator",
+    "url": "https://remoteOK.com/remote-jobs/remote-operations-coordinator-phillips-corporation-1135304",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Phillips Corporation)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135324",
+    "title": "Asesor Ventas Remoto â¬1.800 Al Mes Remoto Sin Experiencia",
+    "url": "https://remoteOK.com/remote-jobs/remote-asesor-ventas-remoto-e1-800-al-mes-remoto-sin-experiencia-exito-oposiciones-1135324",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Ãxito Oposiciones)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135390",
+    "title": "Sample Job",
+    "url": "https://remoteOK.com/remote-jobs/remote-sample-job-jets-com-1135390",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.82,
+      "source": "model-judgment",
+      "note": "writing task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Jets.com)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135373",
+    "title": "QA Online",
+    "url": "https://remoteOK.com/remote-jobs/remote-qa-online-indonesia-banking-school-1135373",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.4,
+      "source": "model-judgment",
+      "note": "other task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Indonesia Banking School)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135303",
+    "title": "Merchandising Operations Manager",
+    "url": "https://remoteOK.com/remote-jobs/remote-merchandising-operations-manager-grove-collaborative-1135303",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Grove Collaborative)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remoteok-1135291",
+    "title": "Business Development Manager",
+    "url": "https://remoteOK.com/remote-jobs/remote-business-development-manager-temu-1135291",
+    "source_platform": "remoteok",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remoteok: Temu)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-2091035",
+    "title": "Mid/Senior AI Cinematic Video Editor",
+    "url": "https://remotive.com/remote-jobs/artificial-intelligence/mid-senior-ai-cinematic-video-editor-2091035",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.2,
+      "source": "record",
+      "note": "fixed $30"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: EverAI)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-2091075",
+    "title": "Business Development Representative",
+    "url": "https://remotive.com/remote-jobs/sales/business-development-representative-2091075",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.9,
+      "source": "record",
+      "note": "fixed $47500"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Outsite)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "comfortable (90d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091074",
+    "title": "Content Reviewer - United States",
+    "url": "https://remotive.com/remote-jobs/all-others/content-reviewer-united-states-2091074",
+    "source_platform": "remotive (part_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.3,
+      "source": "record",
+      "note": "hourly $14/h"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: TELUS Digital)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-2091072",
+    "title": "Product Sales Specialist - Pet Health (CST timezone)",
+    "url": "https://remotive.com/remote-jobs/sales/product-sales-specialist-pet-health-cst-timezone-2091072",
+    "source_platform": "remotive ()",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Tribe Wellness)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091069",
+    "title": "Patient Care Specialist",
+    "url": "https://remotive.com/remote-jobs/medical/patient-care-specialist-2091069",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.2,
+      "source": "record",
+      "note": "fixed $36"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: STATLINX)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-1919265",
+    "title": "Senior Independent Software Developer",
+    "url": "https://remotive.com/remote-jobs/software-development/senior-independent-software-developer-1919265",
+    "source_platform": "remotive (contract)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.9,
+      "source": "record",
+      "note": "hourly $150/h"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: A.Team)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-1919266",
+    "title": "Senior Independent AI Engineer / Architect",
+    "url": "https://remotive.com/remote-jobs/software-development/senior-independent-ai-engineer-architect-1919266",
+    "source_platform": "remotive (contract)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.9,
+      "source": "record",
+      "note": "hourly $170/h"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: A.Team)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-2091068",
+    "title": "Head of Marketing & Communications",
+    "url": "https://remotive.com/remote-jobs/marketing/head-of-marketing-communications-2091068",
+    "source_platform": "remotive (contract)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.5,
+      "source": "record",
+      "note": "fixed $150"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: garden3d)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2069746",
+    "title": "Tech Lead Full-Stack Rails Engineer",
+    "url": "https://remotive.com/remote-jobs/software-development/tech-lead-full-stack-rails-engineer-2069746",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.5,
+      "source": "record",
+      "note": "fixed $170"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Mitre Media)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-2091067",
+    "title": "Senior DevOps Engineer",
+    "url": "https://remotive.com/remote-jobs/devops/senior-devops-engineer-2091067",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Lemon.io)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-2091062",
+    "title": "Senior Product Engineer (Fullstack)",
+    "url": "https://remotive.com/remote-jobs/software-development/senior-product-engineer-fullstack-2091062",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Clipster)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2090989",
+    "title": "Assistant Account Payable",
+    "url": "https://remotive.com/remote-jobs/medical/assistant-account-payable-2090989",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: The Obesity Society)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-1680495",
+    "title": "Remote Office Assistant",
+    "url": "https://remotive.com/remote-jobs/marketing/remote-office-assistant-1680495",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.2,
+      "source": "record",
+      "note": "fixed $31"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Coalition Technologies )"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-2091056",
+    "title": "Staff Software Engineer, Product (Belo Horizonte)",
+    "url": "https://remotive.com/remote-jobs/software-development/staff-software-engineer-product-belo-horizonte-2091056",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.35,
+      "source": "record",
+      "note": "fixed $80"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: LawnStarter)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091058",
+    "title": "Staff Software Engineer, Product (Montevideo)",
+    "url": "https://remotive.com/remote-jobs/software-development/staff-software-engineer-product-montevideo-2091058",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.35,
+      "source": "record",
+      "note": "fixed $80"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: LawnStarter)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091055",
+    "title": "Staff Software Engineer, Product (São Paulo)",
+    "url": "https://remotive.com/remote-jobs/software-development/staff-software-engineer-product-sao-paulo-2091055",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.35,
+      "source": "record",
+      "note": "fixed $80"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: LawnStarter)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091050",
+    "title": "Staff Software Engineer, Product (Mexico City)",
+    "url": "https://remotive.com/remote-jobs/software-development/staff-software-engineer-product-mexico-city-2091050",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.35,
+      "source": "record",
+      "note": "fixed $80"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: LawnStarter)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091049",
+    "title": "Staff Software Engineer, Product (Campinas)",
+    "url": "https://remotive.com/remote-jobs/software-development/staff-software-engineer-product-campinas-2091049",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.35,
+      "source": "record",
+      "note": "fixed $80"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: LawnStarter)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091059",
+    "title": "Staff Software Engineer, Product (Florianópolis)",
+    "url": "https://remotive.com/remote-jobs/software-development/staff-software-engineer-product-florianopolis-2091059",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.35,
+      "source": "record",
+      "note": "fixed $80"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: LawnStarter)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091057",
+    "title": "Staff Product Engineer (Mexico City)",
+    "url": "https://remotive.com/remote-jobs/product/staff-product-engineer-mexico-city-2091057",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.35,
+      "source": "record",
+      "note": "fixed $80"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: LawnStarter)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091054",
+    "title": "Staff Product Engineer (Montevideo)",
+    "url": "https://remotive.com/remote-jobs/product/staff-product-engineer-montevideo-2091054",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.35,
+      "source": "record",
+      "note": "fixed $80"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: LawnStarter)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091053",
+    "title": "Staff Product Engineer (Campinas)",
+    "url": "https://remotive.com/remote-jobs/product/staff-product-engineer-campinas-2091053",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.35,
+      "source": "record",
+      "note": "fixed $80"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: LawnStarter)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091052",
+    "title": "Staff Product Engineer (Belo Horizonte)",
+    "url": "https://remotive.com/remote-jobs/product/staff-product-engineer-belo-horizonte-2091052",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.35,
+      "source": "record",
+      "note": "fixed $80"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: LawnStarter)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091051",
+    "title": "Staff Product Engineer (Florianópolis)",
+    "url": "https://remotive.com/remote-jobs/product/staff-product-engineer-florianopolis-2091051",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.35,
+      "source": "record",
+      "note": "fixed $80"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: LawnStarter)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091048",
+    "title": "Product Sales Specialist - Pet Health",
+    "url": "https://remotive.com/remote-jobs/sales/product-sales-specialist-pet-health-2091048",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.2,
+      "source": "record",
+      "note": "fixed $55"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Tribe Wellness)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2086540",
+    "title": "Inside Sales Contractor",
+    "url": "https://remotive.com/remote-jobs/sales/inside-sales-contractor-2086540",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.55,
+      "source": "model-judgment",
+      "note": "writing task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.2,
+      "source": "record",
+      "note": "fixed $25"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Credit Wellness, LLC)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-2090949",
+    "title": "High-Ticket Financial Sales Specialist & Team Lead Track",
+    "url": "https://remotive.com/remote-jobs/sales/high-ticket-financial-sales-specialist-team-lead-track-2090949",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.2,
+      "source": "record",
+      "note": "fixed $10"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: FSE LLC)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091047",
+    "title": "Online Data Analyst Canada (French Language) (C)",
+    "url": "https://remotive.com/remote-jobs/all-others/online-data-analyst-canada-french-language-c-2091047",
+    "source_platform": "remotive (part_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: TELUS Digital)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 0.04,
+      "source": "your-input",
+      "note": "impossible (0d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091045",
+    "title": "Tier III Service Desk Engineer",
+    "url": "https://remotive.com/remote-jobs/information-technology/tier-iii-service-desk-engineer-2091045",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Unio Digital)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-1185979",
+    "title": "Freelance Writer",
+    "url": "https://remotive.com/remote-jobs/writing/freelance-writer-1185979",
+    "source_platform": "remotive (freelance)",
+    "ai_fit": {
+      "p": 0.55,
+      "source": "model-judgment",
+      "note": "writing task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.9,
+      "source": "record",
+      "note": "hourly $75/h"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: IAPWE)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-1749306",
+    "title": "Freelance Copywriter",
+    "url": "https://remotive.com/remote-jobs/writing/freelance-copywriter-1749306",
+    "source_platform": "remotive (freelance)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.2,
+      "source": "record",
+      "note": "fixed $20"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Coalition Technologies )"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-2090986",
+    "title": "Senior AI Engineer",
+    "url": "https://remotive.com/remote-jobs/artificial-intelligence/senior-ai-engineer-2090986",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.9,
+      "source": "model-judgment",
+      "note": "web task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Lemon.io)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-2090942",
+    "title": "Customer Operations & Writing Specialist",
+    "url": "https://remotive.com/remote-jobs/customer-service/customer-operations-writing-specialist-2090942",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.2,
+      "source": "record",
+      "note": "fixed $12"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Clerky, Inc.)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-2090985",
+    "title": "Communications Manager",
+    "url": "https://remotive.com/remote-jobs/communications/communications-manager-2090985",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.4,
+      "source": "record",
+      "note": "budget not stated"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Lemon.io)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "comfortable (90d)"
+    }
+  },
+  {
+    "gig_id": "remotive-2091039",
+    "title": "Client Success Coach (CSM)",
+    "url": "https://remotive.com/remote-jobs/customer-service/client-success-coach-csm-2091039",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.8,
+      "source": "model-judgment",
+      "note": "data-ml task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.35,
+      "source": "record",
+      "note": "fixed $120"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Impact Clients)"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  },
+  {
+    "gig_id": "remotive-2091038",
+    "title": "Sales Assistant ",
+    "url": "https://remotive.com/remote-jobs/sales/sales-assistant-2091038",
+    "source_platform": "remotive (full_time)",
+    "ai_fit": {
+      "p": 0.85,
+      "source": "model-judgment",
+      "note": "slides task (v0 heuristic; real version asks Claude)"
+    },
+    "pay": {
+      "p": 0.2,
+      "source": "record",
+      "note": "fixed $20"
+    },
+    "client_trust": {
+      "p": 0.45,
+      "source": "record",
+      "note": "unknown (remotive: Endureed by Global Innovation )"
+    },
+    "liveness": {
+      "factor": 1,
+      "source": "record",
+      "note": "open (response count unknown)"
+    },
+    "time_fit": {
+      "factor": 1,
+      "source": "your-input",
+      "note": "no deadline stated"
+    }
+  }
+]
