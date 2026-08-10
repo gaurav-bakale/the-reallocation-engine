@@ -51,3 +51,29 @@ skewed toward one class rather than symmetric.
 If the proxy-feature swap produces a shift under 0.01 probability, I have to conclude the
 "fairness through unawareness" story is wrong for this model and say so — not round it up to
 sound more damning than it is.
+
+---
+
+## Reflection — AFTER running both instruments
+
+- **Recorded:** 2026-08-10 ~15:05 EDT, immediately after `build_and_probe.py` produced its numbers.
+
+**Confirmed:** i.i.d. ECE under 0.03 (0.0069) · shift ECE ≥1.5× i.i.d. (came in at 4.9×, bigger
+than I dared predict) · temperature scaling fails to close most of the shift gap (closes ~4%) ·
+perturbation flip rate landed inside [5%,15%] (9.8%) · proxy-feature shift landed inside
+[0.05,0.15] (0.080 mean, matching the Popper bar by 8×).
+
+**Wrong, and the interesting kind of wrong:** i.i.d. Brier came in at 0.1023, better than my
+predicted floor of 0.12 — a confirmation I should have held less tightly given how few
+comparable models I've calibrated before. Bigger miss: I predicted foreign-born **accuracy**
+would drop 3–8 points. It didn't drop — it rose 0.67 points. I built the distribution-shift
+probe expecting the failure to show up as wrong *decisions*. It showed up entirely as wrong
+*confidence* instead, on a metric (accuracy) that would have told me everything was fine.
+
+**Calibration:** I predicted the right *shape* of both failures (shift degrades calibration,
+proxy leaks through relationship) but got the *locus* of the distribution-shift failure wrong —
+I was thinking in terms of "does the model still get it right," when the real story was "does
+the model still know when it doesn't know." That's a mistake in my own mental model of what
+"distribution shift" breaks first, and it's the same shape of error the whole assignment is
+about: I defended a plausible, fluent prediction (accuracy drops under shift) right up until a
+locked, dated, pre-registered probe showed it was measuring the wrong thing.
