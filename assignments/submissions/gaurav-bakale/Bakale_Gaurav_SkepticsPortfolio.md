@@ -12,6 +12,7 @@ problems in a model I built and, for a while, believed was fine.
 | Prediction-lock (dated, before + after each instrument) | [`09-prediction-lock.md`](09-prediction-lock.md) |
 | Instrument 1 — Calibration | [`09-instrument-calibration.md`](09-instrument-calibration.md) |
 | Instrument 2 — Robustness probe | [`09-instrument-robustness.md`](09-instrument-robustness.md) |
+| Instrument 3 (stretch) — Bias & Fairness | [`09-instrument-bias-fairness.md`](09-instrument-bias-fairness.md) · prediction-lock: [`09-prediction-lock-instrument3.md`](09-prediction-lock-instrument3.md) |
 | The confession | [`09-confession.md`](09-confession.md) |
 | Closing note (change-of-mind, reproducibility, three-layer doc, verb audit) | [`09-closing-note.md`](09-closing-note.md) |
 | The artifact | [`../../../scripts/skeptic-portfolio/build_and_probe.py`](../../../scripts/skeptic-portfolio/build_and_probe.py) |
@@ -34,6 +35,16 @@ its effect. Both predictions were locked in writing, dated, and committed to git
 instrument ran (`git log` shows the prediction-lock commit predates the results); one prediction
 about magnitude undershot reality, one about *where* the shift-slice failure would show up was
 wrong in an informative way, and both are reported as the surprises they were.
+
+**Stretch — Instrument 3 (Bias & Fairness):** since `sex` was excluded from training but still
+sits in the raw data, I used it purely as an audit label (never a feature) to compute
+demographic parity, equalized odds, and calibration parity on the same model. Demographic
+parity fails by 17.1 points — almost exactly the 19.6-point base-rate gap already in the label —
+while calibration parity nearly holds (0.8-point gap), a clean, own-numbers demonstration of the
+classic impossibility result. I then tested an actual fix (dropping `relationship` and
+`marital-status`): it closed 46% of the demographic-parity gap, cost 3.9 points of accuracy, and
+made equalized odds *worse* — real evidence for the confession's "fix + residual risk," not a
+declined attempt.
 
 **Run it:** `python3 scripts/skeptic-portfolio/build_and_probe.py` — deterministic, no network
 required after the one-time dataset cache, reproduces every number in this portfolio.

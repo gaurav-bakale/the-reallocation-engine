@@ -66,6 +66,21 @@ view this model looks robust to the shift. Instrument 1 shows the same slice's c
 the worst number in this whole portfolio (ECE 4.9× i.i.d.). The two instruments are reporting
 the same underlying fact from two angles: the *decisions* generalize, the *confidence* does not.
 
+**Features-not-bugs:** the proxy the model learned is *"occupation + education-num + hours
+combination, calibrated against a domestic labor-market structure."* In the training population
+(US-native-country only), a given occupation/education/hours combination maps to a fairly
+consistent income distribution, because credential recognition and occupational sorting are
+roughly uniform for people who went through the same domestic system. The human-relevant
+feature the model should be using for a foreign-born applicant is something like *actual
+credential-recognition status* or *years since immigration* — neither of which exists in this
+dataset. The gap is the failure mode itself: the model has no way to know that the same
+occupation code means something different for someone whose credentials may not transfer, so it
+applies the domestic mapping anyway — confidently, because nothing in training ever contradicted
+it. That's precisely why the failure shows up as broken calibration rather than broken accuracy:
+the *decision* (occupation X → probably >50K) still points the right direction often enough by
+luck of a compatible base rate, but the *strength of belief* the model attaches to that decision
+is calibrated to a population it was never testing against.
+
 ## Robustness profile
 
 | probe | robust against | residual risk | monitoring |

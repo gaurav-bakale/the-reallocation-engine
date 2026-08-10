@@ -1,0 +1,60 @@
+{
+  "main": {
+    "label": "main (relationship+marital-status kept)",
+    "Female": {
+      "n": 2909,
+      "base_rate": 0.11275352354761087,
+      "selection_rate": 0.08765898934341698,
+      "tpr": 0.5945121951219512,
+      "fpr": 0.02324680356450988,
+      "ece": 0.01719267785171583,
+      "accuracy": 0.9336541766930216
+    },
+    "Male": {
+      "n": 5858,
+      "base_rate": 0.3091498805052919,
+      "selection_rate": 0.25862068965517243,
+      "tpr": 0.6200993926007731,
+      "fpr": 0.09686187299234,
+      "ece": 0.009231408774054898,
+      "accuracy": 0.8156367360874018
+    }
+  },
+  "gaps_main": {
+    "demographic_parity": 0.17096170031175545,
+    "equalized_odds_tpr": 0.025587197478821877,
+    "equalized_odds_fpr": 0.07361506942783012,
+    "calibration_parity_ece": -0.007961269077660931,
+    "base_rate_gap": 0.19639635695768104
+  },
+  "fix": {
+    "label": "fix (relationship+marital-status dropped)",
+    "Female": {
+      "n": 2909,
+      "base_rate": 0.11275352354761087,
+      "selection_rate": 0.09006531454107941,
+      "tpr": 0.39634146341463417,
+      "fpr": 0.05114296784192174,
+      "ece": 0.06739044147664623,
+      "accuracy": 0.8865589549673427
+    },
+    "Male": {
+      "n": 5858,
+      "base_rate": 0.3091498805052919,
+      "selection_rate": 0.18402185046090816,
+      "tpr": 0.4439536167863059,
+      "fpr": 0.06770447244872745,
+      "ece": 0.03542834607588216,
+      "accuracy": 0.7813246841925572
+    }
+  },
+  "gaps_fix": {
+    "demographic_parity": 0.09395653591982875,
+    "equalized_odds_tpr": 0.04761215337167174
+  },
+  "accuracy": {
+    "main": 0.8547963955743128,
+    "fix": 0.8162427284133683
+  },
+  "occupation_tv_distance_by_sex": 0.3661067752085245
+}

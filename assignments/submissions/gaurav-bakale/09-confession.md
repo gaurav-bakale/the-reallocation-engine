@@ -26,20 +26,24 @@ thousands of rows and moved back symmetrically on the swap-back. The instrument 
 find a bug; it found that my one clean sentence ("I removed sex") was doing less work than I
 was crediting it for.
 
-**What I changed.** I didn't retrain a "fixed" model, because there isn't an obvious fix that
-doesn't create a new claim I'd have to test in turn (dropping `relationship`/`marital-status`
-too would remove real, legitimate signal and I have no evidence that fixes anything rather than
-just hiding the same effect one layer deeper — e.g., `occupation` and `hours-per-week` could
-still carry a residual correlation with sex through occupational sorting). What I changed is the
-claim I'm willing to make about the model: from "sex is excluded, so this doesn't discriminate
-on sex" to "sex is excluded, but `relationship`/`marital-status` reconstruct an 8-point
-sex-correlated effect, and I have not measured whether that effect is legitimate (labor-market
-signal that happens to correlate with role) or illegitimate (pure role bias) — I don't have the
-outcome data to tell those apart, and neither claim is licensed by what I ran."
+**What I changed — and what I actually tried.** First, the claim: from "sex is excluded, so
+this doesn't discriminate on sex" to "sex is excluded, but `relationship`/`marital-status`
+reconstruct an 8-point sex-correlated effect." Then I went further and tested the obvious fix
+rather than just declining it: I refit the model **dropping `relationship` and
+`marital-status` too** (Instrument 3 / bias-fairness audit). Real result, not a guess: the
+population-level demographic-parity gap between sexes shrank from 17.1 points to 9.4 points
+(46% closed) — a genuine improvement — but it cost 3.9 points of overall accuracy (0.855 →
+0.816) and made a *different* fairness metric, the equalized-odds TPR gap, nearly **double**
+(2.6 → 4.8 points). And the occupation-distribution gap between sexes in the remaining features
+(total-variation distance 0.366) shows exactly where the rest of the effect likely relocated:
+`occupation` and `hours-per-week` are still standing in for some of what `relationship` used to
+carry. So "the fix" is real, measured, and partial — not a story I'm telling myself instead of
+testing.
 
-**Residual risk.** The proxy effect is measured but not explained. I don't know how much of the
-8-point swing reflects a real, defensible pattern in 1994 census labor-market structure versus
-a spurious artifact of small subgroup sizes in some occupation/relationship combinations. Anyone
-deploying a model like this on the strength of "we don't use the protected attribute" is making
-exactly the claim I made for the first hour of this build — and this portfolio is the evidence
-that claim doesn't hold without a probe like the one that caught it here.
+**Residual risk.** Even after the fix, 54% of the demographic-parity gap remains, one fairness
+metric got worse while another improved, and I did not test whether dropping `occupation` too
+(the next candidate proxy) would repeat the same pattern at a larger accuracy cost — or whether
+it would ever fully close, since the label itself already encodes a 19.6-point true base-rate
+gap between sexes that no feature removal can touch. Anyone deploying a model like this on the
+strength of "we don't use the protected attribute" is making exactly the claim I made for the
+first hour of this build — and even the improved version still carries most of the original gap.

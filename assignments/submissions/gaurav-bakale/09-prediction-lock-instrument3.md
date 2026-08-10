@@ -37,3 +37,27 @@ close the gap: 65%.
 under 5 points, the "this tracks the historical income gap" story is wrong and I have to say
 the earlier proxy-feature finding (Instrument 2) doesn't generalize to a population-level
 fairness metric, whatever its individual-counterfactual size was.
+
+---
+
+## Reflection — AFTER running the bias audit
+
+- **Recorded:** 2026-08-10 ~15:15 EDT, immediately after `bias_audit.py` produced its numbers.
+
+**Confirmed:** demographic-parity gap landed at 17.1 points, inside my [15,25] prediction ·
+calibration parity was decisively the closest to holding (0.8-point gap, an order of magnitude
+below the other two) · dropping relationship/marital-status shrank the demographic-parity gap
+without closing it (46% closed, 17.1→9.4).
+
+**Wrong, and informative:** I predicted the equalized-odds TPR gap would be *larger* than the
+demographic-parity gap, reasoning from the size of Instrument 2's individual-level proxy effect.
+It was the opposite and by a wide margin — TPR gap 2.6 points vs. demographic-parity gap 17.1
+points. I conflated two different mechanisms: Instrument 2 measured an *individual*
+counterfactual (how much does one person's score move if their coded role flips), while
+demographic parity is a *population* statistic dominated by the base-rate gap already baked
+into the label. A large individual-level proxy effect does not imply the population-level
+metric it seems most related to will be the one that breaks worst — the label's own base rate
+turned out to matter more than the feature's proxy strength. I also didn't predict that fixing
+one metric would make another one worse (the equalized-odds TPR gap nearly doubling after
+dropping relationship/marital-status) — that dynamic tension is the sharper, more useful version
+of the impossibility result than the static snapshot I'd anticipated.
