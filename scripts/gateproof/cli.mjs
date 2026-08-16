@@ -21,6 +21,7 @@ const VERIFIER_SOURCE_PATHS = Object.freeze([
   'scripts/gateproof/fixtures/named-cases.json',
   'scripts/gateproof/invariants.mjs',
   'scripts/gateproof/mutations.mjs',
+  'scripts/gateproof/worker.mjs',
 ]);
 const PRODUCTION_UNSETTLED_FIELDS = Object.freeze([
   'weights.role_quality',
@@ -28,6 +29,10 @@ const PRODUCTION_UNSETTLED_FIELDS = Object.freeze([
   'gate_zero',
 ]);
 const TRACE_TOLERANCE = 0.0001;
+const WORKER_PROTOCOL_VERSION = 1;
+const DEFAULT_EXECUTION_CONTEXT = 'default-production-worker';
+const INJECTED_EXECUTION_CONTEXT = 'injected-test-harness';
+const WORKER_MAX_BUFFER = 64 * 1024 * 1024;
 const USAGE = 'Usage: node scripts/gateproof/cli.mjs --check\n       node scripts/gateproof/cli.mjs --audit';
 
 export const EXIT_CODES = Object.freeze({
@@ -242,6 +247,7 @@ function relationLines(contract, evaluation) {
 function summary({
   contract,
   productionFingerprint,
+  executionContext,
   evaluation,
   exitCode,
   boundedConclusion,
@@ -252,6 +258,7 @@ function summary({
   const lines = [
     `Contract version: ${contract.contract_version}`,
     `Production fingerprint: ${productionFingerprint.slice(0, 12)}`,
+    `Execution context: ${executionContext}`,
     ...relationLines(contract, evaluation),
   ];
   if (provisionalLinks) lines.push('Linked recipe/card versions: provisional until Task 8 artifacts exist');
@@ -294,8 +301,7 @@ function auditExitFromEvidence(envelope) {
     : EXIT_CODES.HARNESS_ERROR;
 }
 
-/** Run GateProof with API-only dependency injection and no ambient output writes in check mode. */
-export async function runGateProof(options = {}) {
+async function runGateProofInProcess(options = {}, internal = {}) {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     return stopped(EXIT_CODES.INVALID_INPUT);
   }
@@ -318,6 +324,10 @@ export async function runGateProof(options = {}) {
   try {
     assertRootCliMatches(root);
     const sourceSets = captureSourceSets(root);
+    if (internal.expectedSourceSets
+      && canonicalSourceJson(sourceSets) !== canonicalSourceJson(internal.expectedSourceSets)) {
+      throw sourceChanged();
+    }
     contractRuntime = await loadContractRuntime(root, sourceSets);
   } catch (error) {
     return stopped(error?.code === 'INVALID_INPUT'
@@ -333,6 +343,7 @@ export async function runGateProof(options = {}) {
   }
 
   const { contract, contractApi, sourceSets } = runtime;
+  const executionContext = internal.executionContext ?? INJECTED_EXECUTION_CONTEXT;
   let timestamp;
   let cases;
   try {
@@ -368,6 +379,11 @@ export async function runGateProof(options = {}) {
 
   const productionFailed = evaluation.violations.length > 0 || evaluation.adapter_errors.length > 0;
   if (mode === 'check') {
+    try {
+      assertSourceSetsUnchanged(root, sourceSets);
+    } catch (error) {
+      return stopped(EXIT_CODES.HARNESS_ERROR, { contract, drift, evaluation, sourceSets, error });
+    }
     const exitCode = productionFailed ? EXIT_CODES.CONTRACT_VIOLATION : EXIT_CODES.NO_DECLARED_VIOLATION_OBSERVED;
     return {
       exitCode,
@@ -379,6 +395,7 @@ export async function runGateProof(options = {}) {
       stdout: summary({
         contract,
         productionFingerprint: sourceSets.production.fingerprint,
+        executionContext,
         evaluation,
         exitCode,
         boundedConclusion: runtime.audit.BOUNDED_CONCLUSION,
@@ -421,10 +438,15 @@ export async function runGateProof(options = {}) {
         arch: process.arch,
       },
       git: gitMetadata(root),
-      options: { mode: 'audit', mutation_challenge: true },
-      warnings: links.provisional
-        ? ['Linked recipe/card files are scheduled for Task 8; their contract versions are provisional in this Task 7 run.']
-        : [],
+      options: { mode: 'audit', mutation_challenge: true, execution_context: executionContext },
+      warnings: [
+        ...(links.provisional
+          ? ['Linked recipe/card files are scheduled for Task 8; their contract versions are provisional in this Task 7 run.']
+          : []),
+        ...(executionContext === INJECTED_EXECUTION_CONTEXT
+          ? ['Execution context: injected-test-harness; this evidence is not a default production run.']
+          : []),
+      ],
       untested_areas: [],
       trace_tolerance: TRACE_TOLERANCE,
     };
@@ -472,6 +494,7 @@ export async function runGateProof(options = {}) {
     stdout: summary({
       contract,
       productionFingerprint: sourceSets.production.fingerprint,
+      executionContext,
       evaluation,
       exitCode,
       boundedConclusion: runtime.audit.BOUNDED_CONCLUSION,
@@ -480,6 +503,126 @@ export async function runGateProof(options = {}) {
       evidencePaths,
     }),
   };
+}
+
+function contextualize(result, executionContext) {
+  return { ...result, executionContext };
+}
+
+function validWorkerResult(value) {
+  return value !== null
+    && typeof value === 'object'
+    && !Array.isArray(value)
+    && Object.values(EXIT_CODES).includes(value.exitCode)
+    && typeof value.stopCondition === 'string'
+    && typeof value.stdout === 'string';
+}
+
+function runFreshWorker(request) {
+  let child;
+  try {
+    child = spawnSync(process.execPath, [path.join(request.root, 'scripts/gateproof/worker.mjs')], {
+      cwd: request.root,
+      input: JSON.stringify(request),
+      encoding: 'utf8',
+      maxBuffer: WORKER_MAX_BUFFER,
+    });
+  } catch (error) {
+    return contextualize(stopped(EXIT_CODES.HARNESS_ERROR, { error }), DEFAULT_EXECUTION_CONTEXT);
+  }
+  if (child.error || child.signal || child.status !== 0 || child.stderr !== '') {
+    return contextualize(stopped(EXIT_CODES.HARNESS_ERROR, { error: child.error }), DEFAULT_EXECUTION_CONTEXT);
+  }
+  let response;
+  try {
+    response = JSON.parse(child.stdout);
+  } catch (error) {
+    return contextualize(stopped(EXIT_CODES.HARNESS_ERROR, { error }), DEFAULT_EXECUTION_CONTEXT);
+  }
+  if (response?.protocolVersion !== WORKER_PROTOCOL_VERSION || !validWorkerResult(response.result)) {
+    return contextualize(stopped(EXIT_CODES.HARNESS_ERROR), DEFAULT_EXECUTION_CONTEXT);
+  }
+  return contextualize(response.result, DEFAULT_EXECUTION_CONTEXT);
+}
+
+/** Internal worker entry: execute directly so the worker never recursively spawns. */
+export async function runGateProofWorkerRequest(request) {
+  const valid = request !== null
+    && typeof request === 'object'
+    && !Array.isArray(request)
+    && request.protocolVersion === WORKER_PROTOCOL_VERSION
+    && typeof request.timestamp === 'string'
+    && request.expectedSourceSets !== null
+    && typeof request.expectedSourceSets === 'object';
+  if (!valid) return contextualize(stopped(EXIT_CODES.HARNESS_ERROR), DEFAULT_EXECUTION_CONTEXT);
+  const result = await runGateProofInProcess({
+    mode: request.mode,
+    root: request.root,
+    logsDir: request.logsDir,
+    reportsDir: request.reportsDir,
+    now: request.timestamp,
+  }, {
+    executionContext: DEFAULT_EXECUTION_CONTEXT,
+    expectedSourceSets: request.expectedSourceSets,
+  });
+  return contextualize(result, DEFAULT_EXECUTION_CONTEXT);
+}
+
+/**
+ * Run GateProof. Default production/root-dependent execution uses a fresh process.
+ * Adapter and mutation injection remain API-only test harness capabilities and are labeled as such.
+ */
+export async function runGateProof(options = {}) {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    return stopped(EXIT_CODES.INVALID_INPUT);
+  }
+  const {
+    mode,
+    now = undefined,
+    adapter = undefined,
+    mutationSet = undefined,
+  } = options;
+  const root = options.root === undefined ? DEFAULT_ROOT : options.root;
+  if (!isValidMode(mode) || typeof root !== 'string' || !root.trim()) {
+    return stopped(EXIT_CODES.INVALID_INPUT);
+  }
+
+  const injected = adapter != null || mutationSet != null;
+  if (injected) {
+    const result = await runGateProofInProcess(options, {
+      executionContext: INJECTED_EXECUTION_CONTEXT,
+    });
+    return contextualize(result, INJECTED_EXECUTION_CONTEXT);
+  }
+
+  const logsDir = options.logsDir === undefined ? path.join(root, 'logs') : options.logsDir;
+  const reportsDir = options.reportsDir === undefined
+    ? path.join(root, 'reports/generated')
+    : options.reportsDir;
+  let expectedSourceSets;
+  let timestamp;
+  try {
+    assertRootCliMatches(root);
+    expectedSourceSets = captureSourceSets(root);
+    timestamp = invokeWithSourceCheck(root, expectedSourceSets, () => timestampFrom(now));
+  } catch (error) {
+    const exitCode = error?.code === 'SOURCE_SNAPSHOT_CHANGED'
+      ? EXIT_CODES.HARNESS_ERROR
+      : error instanceof TypeError
+        ? EXIT_CODES.INVALID_INPUT
+        : EXIT_CODES.HARNESS_ERROR;
+    return contextualize(stopped(exitCode, { error }), DEFAULT_EXECUTION_CONTEXT);
+  }
+
+  return runFreshWorker({
+    protocolVersion: WORKER_PROTOCOL_VERSION,
+    mode,
+    root,
+    logsDir,
+    reportsDir,
+    timestamp,
+    expectedSourceSets,
+  });
 }
 
 async function runCli(argv) {

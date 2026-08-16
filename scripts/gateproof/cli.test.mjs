@@ -22,6 +22,7 @@ const COPY_PATHS = [
   'scripts/gateproof/fixtures/named-cases.json',
   'scripts/gateproof/invariants.mjs',
   'scripts/gateproof/mutations.mjs',
+  'scripts/gateproof/worker.mjs',
   'scripts/score/role-scorer-core.mjs',
 ];
 const FIXED_NOW = new Date('2026-08-16T16:30:00.000Z');
@@ -88,6 +89,23 @@ function makeOutputDirs() {
   fs.mkdirSync(logsDir);
   fs.mkdirSync(reportsDir);
   return { root, logsDir, reportsDir };
+}
+
+function runFreshApi(root, options) {
+  const moduleUrl = pathToFileURL(path.join(root, 'scripts/gateproof/cli.mjs')).href;
+  const source = [
+    `const { runGateProof } = await import(${JSON.stringify(moduleUrl)});`,
+    `const result = await runGateProof(${JSON.stringify(options)});`,
+    'process.stdout.write(JSON.stringify(result));',
+  ].join('\n');
+  const child = spawnSync(process.execPath, ['--input-type=module', '--eval', source], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stderr, '');
+  return JSON.parse(child.stdout);
 }
 
 function assertBoundedStdout(stdout, maximumLines) {
@@ -184,6 +202,8 @@ test('an injected production violation exits 3 and is unavailable from CLI argum
     assert.equal(result.exitCode, 3);
     assert.equal(result.stopCondition, 'CONTRACT_VIOLATION');
     assert.ok(result.evaluation.violations.length > 0);
+    assert.equal(result.executionContext, 'injected-test-harness');
+    assert.match(result.stdout, /Execution context: injected-test-harness/);
 
     const cli = spawnSync(process.execPath, [path.join(root, 'scripts/gateproof/cli.mjs'), '--check', '--adapter=test'], {
       cwd: root,
@@ -217,6 +237,9 @@ test('an injected declared mutation survivor exits 4', async () => {
     assert.equal(result.mutationResults.find((item) => item.mutation_id === 'gate-as-vote').state, 'survived');
     assert.equal(result.envelope.outcome.status, 'failed');
     assert.ok(result.evidencePaths.jsonPath);
+    assert.equal(result.executionContext, 'injected-test-harness');
+    assert.equal(result.envelope.options.execution_context, 'injected-test-harness');
+    assert.match(fs.readFileSync(result.evidencePaths.markdownPath, 'utf8'), /injected-test-harness/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(output.root, { recursive: true, force: true });
@@ -532,7 +555,63 @@ test('default-root API executes the default-root fingerprinted production source
     'scripts/score/role-scorer-core.mjs',
   ]).fingerprint;
   assert.equal(result.exitCode, 0);
+  assert.equal(result.executionContext, 'default-production-worker');
   assert.equal(result.sourceSets.production.fingerprint, expected);
+});
+
+test('same-parent runs never reuse a transitive contract module after its bytes change', async () => {
+  const root = makeRepositoryCopy();
+  const output = makeOutputDirs();
+  try {
+    const contractModulePath = path.join(root, 'scripts/gateproof/contract.mjs');
+    const original = fs.readFileSync(contractModulePath, 'utf8');
+    const first = await runGateProof({ mode: 'check', root, now: FIXED_NOW });
+    assert.equal(first.exitCode, 0);
+
+    const brokenCanonicalJson = original.replace(
+      '  if (isPlainObject(value)) {\n    return `{${Object.keys(value)',
+      "  if (isPlainObject(value)) {\n    if (Object.hasOwn(value, 'role_id')) fail('synthetic transitive canonicalJson change');\n    return `{${Object.keys(value)",
+    );
+    assert.notEqual(brokenCanonicalJson, original, 'test setup must change transitive canonicalJson behavior');
+    fs.writeFileSync(contractModulePath, brokenCanonicalJson);
+
+    const secondCheck = await runGateProof({ mode: 'check', root, now: FIXED_NOW });
+    const freshProcess = spawnSync(process.execPath, [path.join(root, 'scripts/gateproof/cli.mjs'), '--check'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    const secondAudit = await runGateProof({
+      mode: 'audit',
+      root,
+      logsDir: output.logsDir,
+      reportsDir: output.reportsDir,
+      now: FIXED_NOW,
+    });
+    assert.equal(secondCheck.exitCode, freshProcess.status, freshProcess.stderr);
+    assert.notEqual(secondCheck.exitCode, 0);
+    assert.equal(secondAudit.exitCode, freshProcess.status);
+    assert.doesNotMatch(secondAudit.stdout, /No declared contract violation/);
+    assert.deepEqual(fs.readdirSync(output.logsDir), []);
+    assert.deepEqual(fs.readdirSync(output.reportsDir), []);
+
+    const validChangedSource = original.replace(
+      "  return Buffer.compare(Buffer.from(String(left), 'utf8'), Buffer.from(String(right), 'utf8'));",
+      "  return Buffer.compare(Buffer.from(String(right), 'utf8'), Buffer.from(String(left), 'utf8'));",
+    );
+    assert.notEqual(validChangedSource, original, 'test setup must make a valid transitive implementation change');
+    fs.writeFileSync(contractModulePath, validChangedSource);
+
+    const restoredChanged = await runGateProof({ mode: 'check', root, now: FIXED_NOW });
+    const freshChanged = runFreshApi(root, { mode: 'check', root, now: FIXED_NOW.toISOString() });
+    assert.equal(restoredChanged.exitCode, 0);
+    assert.equal(freshChanged.exitCode, 0);
+    assert.notEqual(restoredChanged.sourceSets.verifier.fingerprint, first.sourceSets.verifier.fingerprint);
+    assert.equal(restoredChanged.sourceSets.verifier.fingerprint, freshChanged.sourceSets.verifier.fingerprint);
+    assert.deepEqual(restoredChanged.evaluation.observations, freshChanged.evaluation.observations);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(output.root, { recursive: true, force: true });
+  }
 });
 
 test('malformed copied-root contract is process-invalid without eager import output or files', () => {
