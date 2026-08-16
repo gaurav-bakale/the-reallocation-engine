@@ -8,6 +8,7 @@ import {
   canonicalJson,
   checkDrift,
   fingerprintSourceSet,
+  loadContract,
   validateContract,
 } from './contract.mjs';
 
@@ -89,4 +90,33 @@ test('drift checker reports exact snapshot and linked-version mismatches', () =>
     { path: 'linked_artifacts.card.contract_version', expected: '1.0.0', observed: '0.9.0' },
     { path: 'fixture_domain', expected: 'gateproof-v1', observed: 'other-domain' },
   ]);
+});
+
+test('drift checker returns one mismatch when an implementation snapshot field is missing', () => {
+  const implementationSnapshot = { ...valid.implementation_snapshot };
+  delete implementationSnapshot.unsettled;
+  assert.deepEqual(
+    checkDrift(valid, { contract_version: '1.0.0', implementation_snapshot: implementationSnapshot }, { recipe: '1.0.0', card: '1.0.0', fixture_domain: 'gateproof-v1' }),
+    {
+      ok: false,
+      mismatches: [{
+        path: 'implementation_snapshot.unsettled',
+        expected: valid.implementation_snapshot.unsettled,
+        observed: undefined,
+      }],
+    },
+  );
+});
+
+test('loadContract resolves repository-relative paths from a nested directory', () => {
+  const originalDirectory = process.cwd();
+  const nestedDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'gateproof-contract-cwd-'));
+  try {
+    process.chdir(nestedDirectory);
+    const contract = loadContract('recipes/contracts/role-scorer-gates.v1.json');
+    assert.equal(contract.contract_id, valid.contract_id);
+  } finally {
+    process.chdir(originalDirectory);
+    fs.rmSync(nestedDirectory, { recursive: true, force: true });
+  }
 });

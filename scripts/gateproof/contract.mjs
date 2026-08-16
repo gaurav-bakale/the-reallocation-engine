@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const EVIDENCE_LEVELS = new Set(['book-backed', 'verified-data', 'implementation-snapshot']);
 const PROVENANCE_LABELS = new Set(['record', 'model-judgment', 'your-input']);
@@ -28,6 +29,7 @@ const RULE_KEYS = new Set(['id', 'evidence_level', 'relation']);
 const LINKED_ARTIFACT_KEYS = new Set(['recipe', 'card']);
 const WEIGHT_KEYS = new Set(['sponsorship', 'fit', 'role_quality']);
 const REQUIRED_TOP_LEVEL_KEYS = [...TOP_LEVEL_KEYS];
+const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 function fail(message) {
   throw new TypeError(message);
@@ -188,7 +190,7 @@ export function validateContract(value) {
 /** Read, parse, and validate a JSON contract at a path relative to the repository root. */
 export function loadContract(filePath) {
   requireString(filePath, 'filePath');
-  const resolved = path.resolve(process.cwd(), filePath);
+  const resolved = path.resolve(REPOSITORY_ROOT, filePath);
   let parsed;
   try {
     parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
@@ -218,6 +220,10 @@ export function fingerprintSourceSet(root, paths) {
 }
 
 function compare(expected, observed, pathLabel, mismatches) {
+  if (expected === undefined || observed === undefined) {
+    if (!Object.is(expected, observed)) mismatches.push({ path: pathLabel, expected, observed });
+    return;
+  }
   if (Array.isArray(expected) || Array.isArray(observed)) {
     if (canonicalJson(expected) !== canonicalJson(observed)) mismatches.push({ path: pathLabel, expected, observed });
     return;
