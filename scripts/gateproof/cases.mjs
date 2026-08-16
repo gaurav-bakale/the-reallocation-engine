@@ -44,6 +44,7 @@ function roleIds(value) {
 
 function pairSortKey(pair) {
   return canonicalJson({
+    pair_id: pair.pair_id,
     relation_id: pair.relation_id,
     base_ids: roleIds(pair.base),
     transformed_ids: roleIds(pair.transformed),
@@ -64,8 +65,13 @@ function roleTemplate(roleId) {
   };
 }
 
-function addPair(pairs, relationId, base, transformed) {
-  pairs.push({ relation_id: relationId, base: clone(base), transformed: clone(transformed) });
+function addPair(pairs, relationId, witnessId, base, transformed) {
+  pairs.push({
+    pair_id: `${relationId}:${witnessId}`,
+    relation_id: relationId,
+    base: clone(base),
+    transformed: clone(transformed),
+  });
 }
 
 /** Read fictional reviewer-readable cases without applying scorer defaults. */
@@ -106,6 +112,20 @@ function generateGrid() {
   return roles;
 }
 
+function generateBoundaryRole(boundaryId, targetComposite, weights) {
+  const role = roleTemplate(`boundary-${boundaryId}`);
+  let remaining = targetComposite;
+  for (const factor of Object.keys(weights)) role[factor].p = 0;
+  for (const [factor, weight] of Object.entries(weights)) {
+    if (weight <= 0 || remaining <= Number.EPSILON) continue;
+    const value = Math.min(1, remaining / weight);
+    role[factor].p = value;
+    remaining -= value * weight;
+  }
+  if (Math.abs(remaining) > 1e-12) throw new TypeError(`cannot generate recommendation boundary: ${boundaryId}`);
+  return role;
+}
+
 function generateRelationPairs(named, contract) {
   const pairs = [];
   const healthy = clone(named.find((role) => role.role_id === 'named-ch11-proven-sponsor'));
@@ -114,7 +134,7 @@ function generateRelationPairs(named, contract) {
   for (const gate of ['liveness', 'timeline']) {
     const transformed = clone(healthy);
     transformed[gate].factor = 0;
-    addPair(pairs, 'G1', healthy, transformed);
+    addPair(pairs, 'G1', `${gate}-zero`, healthy, transformed);
   }
 
   for (const gate of ['liveness', 'timeline']) {
@@ -127,7 +147,7 @@ function generateRelationPairs(named, contract) {
       for (const value of REPRESENTATIVE_VALUES.votes) {
         const transformed = clone(closed);
         transformed[vote].p = value;
-        addPair(pairs, 'G2', closed, transformed);
+        addPair(pairs, 'G2', `${gate}-closed:${vote}:${value}`, closed, transformed);
       }
     }
   }
@@ -136,7 +156,7 @@ function generateRelationPairs(named, contract) {
     for (const lower of REPRESENTATIVE_VALUES.gates.filter((value) => value < 1)) {
       const transformed = clone(healthy);
       transformed[gate].factor = lower;
-      addPair(pairs, 'G3', healthy, transformed);
+      addPair(pairs, 'G3', `${gate}-lowered:${lower}`, healthy, transformed);
     }
   }
 
@@ -145,10 +165,10 @@ function generateRelationPairs(named, contract) {
   unswapped.timeline.factor = 1;
   const swapped = clone(unswapped);
   [swapped.liveness.factor, swapped.timeline.factor] = [unswapped.timeline.factor, unswapped.liveness.factor];
-  addPair(pairs, 'G4', unswapped, swapped);
+  addPair(pairs, 'G4', 'gate-swap', unswapped, swapped);
 
   const batch = named.map((role) => clone(role));
-  addPair(pairs, 'G5', batch, [...batch].reverse());
+  addPair(pairs, 'G5', 'reverse-named-batch', batch, [...batch].reverse());
 
   const alternateSource = Object.fromEntries(
     contract.allowed_sources.map((source, index, sources) => [source, sources[(index + 1) % sources.length]]),
@@ -156,20 +176,20 @@ function generateRelationPairs(named, contract) {
   for (const factor of ['sponsorship', 'fit', 'role_quality', 'liveness', 'timeline']) {
     const transformed = clone(healthy);
     transformed[factor].source = alternateSource[transformed[factor].source];
-    addPair(pairs, 'G6', healthy, transformed);
+    addPair(pairs, 'G6', `${factor}-source-change`, healthy, transformed);
   }
 
   const noOverride = clone(named.find((role) => role.role_id === 'named-documented-override'));
   const documentedOverride = clone(noOverride);
   delete noOverride.override;
-  addPair(pairs, 'G7', noOverride, documentedOverride);
+  addPair(pairs, 'G7', 'documented-override', noOverride, documentedOverride);
   const closedWithoutOverride = clone(named.find((role) => role.role_id === 'named-ghost-posting'));
   const closedWithOverride = clone(closedWithoutOverride);
   closedWithOverride.override = { decision: 'Apply', reason: 'A fictional reviewer recorded private counterevidence.' };
-  addPair(pairs, 'G7', closedWithoutOverride, closedWithOverride);
+  addPair(pairs, 'G7', 'closed-gate-override', closedWithoutOverride, closedWithOverride);
   const blankReason = clone(healthy);
   blankReason.override = { decision: 'Apply', reason: '   ' };
-  addPair(pairs, 'G7', healthy, blankReason);
+  addPair(pairs, 'G7', 'blank-override-reason', healthy, blankReason);
 
   const invalidValues = new Map([
     ['nonnumeric', '0.5'],
@@ -185,14 +205,17 @@ function generateRelationPairs(named, contract) {
       if (validationClass === 'missing') delete transformed[gate];
       else if (validationClass === 'malformed') transformed[gate] = invalidValues.get(validationClass);
       else transformed[gate].factor = invalidValues.get(validationClass);
-      addPair(pairs, 'G8', healthy, transformed);
+      addPair(pairs, 'G8', `${gate}:${validationClass}`, healthy, transformed);
     }
   }
 
-  return pairs.sort((left, right) => (
+  const sorted = pairs.sort((left, right) => (
     left.relation_id.localeCompare(right.relation_id, undefined, { numeric: true })
     || pairSortKey(left).localeCompare(pairSortKey(right))
   ));
+  const identifiers = sorted.map((pair) => pair.pair_id);
+  if (new Set(identifiers).size !== identifiers.length) throw new TypeError('relation pair identifiers must be unique');
+  return sorted;
 }
 
 /** Build the finite, deterministic GateProof v1 role and relation domain. */
@@ -200,9 +223,14 @@ export function generateCases(contract) {
   validateContract(contract);
   const named = loadNamedCases(DEFAULT_NAMED_CASES);
   const namedFixtureFingerprint = sha256(named);
+  const recommendationBoundaries = [
+    { boundary_id: 'consider-floor', composite: contract.implementation_snapshot.consider_floor },
+    { boundary_id: 'apply-threshold', composite: contract.implementation_snapshot.apply_threshold },
+  ];
   const definitionWithoutFingerprint = {
     fixture_domain: contract.fixture_domain,
     representative_values: clone(REPRESENTATIVE_VALUES),
+    recommendation_boundaries: recommendationBoundaries,
     transformation_order: [...TRANSFORMATION_ORDER],
     named_fixture_fingerprint: namedFixtureFingerprint,
   };
@@ -210,6 +238,9 @@ export function generateCases(contract) {
     ...definitionWithoutFingerprint,
     fingerprint: sha256(definitionWithoutFingerprint),
   };
-  const base = [...named, ...generateGrid()].sort((left, right) => left.role_id.localeCompare(right.role_id));
+  const boundaryRoles = recommendationBoundaries.map(({ boundary_id: boundaryId, composite }) => (
+    generateBoundaryRole(boundaryId, composite, contract.implementation_snapshot.weights)
+  ));
+  const base = [...boundaryRoles, ...named, ...generateGrid()].sort((left, right) => left.role_id.localeCompare(right.role_id));
   return { base, pairs: generateRelationPairs(named, contract), definition };
 }

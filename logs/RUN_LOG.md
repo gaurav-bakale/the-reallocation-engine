@@ -202,3 +202,13 @@ private emails, or sensitive application notes.
 - **Result:** 38/38 focused tests passed; 11/11 files conformed. Production adapter showed no declared G1–G10 violation over this finite domain; injected faulty adapters were detected by their targeted relations.
 - **Environment blocker:** broader `npm run verify` and standalone manifest check stopped because the active Python environment lacks the `yaml` module needed to parse `metadata.yaml` / `.ai/manifest.yaml`; no dependency installation was attempted. The requested targeted conformance was unaffected.
 - **Open:** human adequacy remains a hard gate. Task 5 mutation catalog/challenge and later evidence assembly are outside this run.
+
+## 2026-08-16 — GateProof Task 4 review round 1 corrective run
+
+- **Correction to prior entry:** the earlier 38/38 clean focused run was an interim conformance result, not sufficient evidence that the independent oracle was adequate. Review found six gaps: G7 did not require override preservation/final-decision distinguishability; G9 self-reconciled traces without binding them to accepted input and contract weights; empty paired relations passed vacuously; faulty adapters depended on production scoring; recommendation boundaries were implicit; and repeated transformed role IDs made observation identifiers non-unique.
+- **TDD red:** added focused cases for all six findings. Pre-repair result: 17 passed, 7 failed out of 24 invariant tests; each failure matched a review finding.
+- **Repairs:** G7 now checks documented override preservation plus final recommendation; G9 checks required vote/gate factor sets and reconciles values, declared weights, multipliers, and sources to input/contract; G1–G8 require uniquely identified witnesses; faulty tests use an independent contract-fixture adapter; explicit 0.20/0.30 boundary roles enter the case definition/fingerprint; relation pairs and observations carry unique stable IDs.
+- **Domain:** 440 sorted base roles; 48 uniquely identified relation pairs; revised case-definition SHA-256 `dbf9b7daca24825c405ae92b979b752b0f460586c5edccdbeced2c90dc1b526c`.
+- **Commands:** `node --test scripts/gateproof/invariants.test.mjs scripts/score/role-scorer.test.mjs`; `node scripts/conformance.mjs scripts/gateproof scripts/score`; `git diff --check`.
+- **Result:** 44/44 focused tests passed; 11/11 files conformed; diff check clean. G4 remains numeric-composite-only, and Task 3 scorer behavior remains covered by its unchanged integration tests.
+- **Open:** machine evidence remains bounded to the declared synthetic domain; human adequacy and Task 5 mutation challenge remain separate gates.

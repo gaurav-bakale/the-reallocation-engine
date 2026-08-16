@@ -57,8 +57,7 @@ function singleRoleResult(adapter, role) {
 }
 
 function caseId(pair) {
-  const value = Array.isArray(pair.transformed) ? pair.transformed : [pair.transformed];
-  return value.map((role) => role.role_id).join(',');
+  return pair.pair_id;
 }
 
 function record(observations, ruleId, id, status, detail = null) {
@@ -215,13 +214,17 @@ function evaluateG7(adapter, pairs, observations, violations, validationObservat
     }
     const base = singleRoleResult(adapter, pair.base);
     const transformed = singleRoleResult(adapter, pair.transformed);
-    const held = base.error_code === null && transformed.error_code === null
+    const machineIsolationHeld = base.error_code === null && transformed.error_code === null
       && base.role?.composite === transformed.role?.composite
       && base.role?.machine_recommendation === transformed.role?.machine_recommendation
       && base.role?.reason === transformed.role?.reason
       && canonicalJson(base.role?.trace) === canonicalJson(transformed.role?.trace);
+    const documentedOverrideHeld = base.role?.override == null
+      && canonicalJson(transformed.role?.override) === canonicalJson(pair.transformed.override)
+      && transformed.role?.recommendation === pair.transformed.override.decision;
+    const held = machineIsolationHeld && documentedOverrideHeld;
     record(observations, 'G7', id, held ? 'held' : 'violated');
-    if (!held) violate(violations, 'G7', id, 'override altered machine-owned composite, recommendation, reason, or trace');
+    if (!held) violate(violations, 'G7', id, 'override was not preserved as a distinct final decision or altered machine-owned fields');
   }
 }
 
@@ -251,54 +254,111 @@ function evaluateG8(adapter, pairs, observations, violations, validationObservat
   }
 }
 
-function traceIssues(scored, contract) {
+function traceIssues(scored, acceptedRole, contract) {
   const issues = [];
   const trace = scored?.trace;
   if (!isPlainObject(trace) || !Array.isArray(trace.votes) || !Array.isArray(trace.gates)) return ['trace must contain vote and gate arrays'];
   const allowedSources = new Set(contract.allowed_sources);
-  let voteSum = 0;
+  const declaredWeights = contract.implementation_snapshot.weights;
+  const expectedVoteFactors = Object.keys(declaredWeights).sort();
+  const observedVoteFactors = trace.votes.map((vote) => vote?.factor).sort();
+  if (canonicalJson(observedVoteFactors) !== canonicalJson(expectedVoteFactors)) issues.push('required vote trace factors mismatch');
+  const expectedVoteSum = expectedVoteFactors.reduce(
+    (sum, factor) => sum + acceptedRole[factor].p * declaredWeights[factor],
+    0,
+  );
   for (const vote of trace.votes) {
-    const contribution = vote?.value * vote?.weight;
-    if (!approximatelyEqual(vote?.contribution, contribution)) issues.push(`vote contribution mismatch: ${vote?.factor ?? '<missing>'}`);
+    const factor = vote?.factor;
+    const evidence = acceptedRole?.[factor];
+    const declaredWeight = declaredWeights[factor];
+    if (!evidence || typeof declaredWeight !== 'number') {
+      issues.push(`vote not declared by input and contract: ${factor ?? '<missing>'}`);
+      continue;
+    }
+    const expectedContribution = evidence.p * declaredWeight;
+    if (!approximatelyEqual(vote?.value, evidence.p)) issues.push(`vote value mismatch: ${factor}`);
+    if (!approximatelyEqual(vote?.weight, declaredWeight)) issues.push(`vote weight mismatch: ${factor}`);
+    if (!approximatelyEqual(vote?.contribution, expectedContribution)) issues.push(`vote contribution mismatch: ${factor}`);
     if (!allowedSources.has(vote?.source)) issues.push(`vote source not allowed: ${vote?.factor ?? '<missing>'}`);
-    voteSum += contribution;
+    if (vote?.source !== evidence.source) issues.push(`vote source does not match accepted input: ${factor}`);
   }
-  if (!approximatelyEqual(trace.vote_sum, voteSum)) issues.push('vote_sum mismatch');
-  let gateProduct = 1;
+  if (!approximatelyEqual(trace.vote_sum, expectedVoteSum)) issues.push('vote_sum mismatch');
   const expectedGateFactors = Object.keys(contract.required_gates).sort();
   const observedGateFactors = trace.gates.map((gate) => gate?.factor).sort();
   if (canonicalJson(observedGateFactors) !== canonicalJson(expectedGateFactors)) issues.push('required gate trace factors mismatch');
+  const expectedGateProduct = expectedGateFactors.reduce(
+    (product, factor) => product * acceptedRole[factor].factor,
+    1,
+  );
   for (const gate of trace.gates) {
-    if (typeof gate?.multiplier !== 'number' || !Number.isFinite(gate.multiplier)) issues.push(`gate multiplier invalid: ${gate?.factor ?? '<missing>'}`);
-    else gateProduct *= gate.multiplier;
+    const factor = gate?.factor;
+    const evidence = acceptedRole?.[factor];
+    if (!evidence || !(factor in contract.required_gates)) {
+      issues.push(`gate not declared by input and contract: ${factor ?? '<missing>'}`);
+      continue;
+    }
+    if (!approximatelyEqual(gate?.multiplier, evidence.factor)) issues.push(`gate multiplier mismatch: ${factor}`);
     if (!allowedSources.has(gate?.source)) issues.push(`gate source not allowed: ${gate?.factor ?? '<missing>'}`);
+    if (gate?.source !== evidence.source) issues.push(`gate source does not match accepted input: ${factor}`);
   }
-  if (!approximatelyEqual(trace.gate_product, gateProduct)) issues.push('gate_product mismatch');
-  if (!approximatelyEqual(scored?.composite, voteSum * gateProduct)) issues.push('composite mismatch');
+  if (!approximatelyEqual(trace.gate_product, expectedGateProduct)) issues.push('gate_product mismatch');
+  if (!approximatelyEqual(scored?.composite, expectedVoteSum * expectedGateProduct)) issues.push('composite mismatch');
   return issues;
 }
 
 function evaluateG9(contract, adapter, baseCases, observations, violations) {
   const invocation = invoke(adapter, baseCases);
   for (const role of baseCases) {
+    const id = `G9:${role.role_id}`;
     const scored = invocation.output ? observedRole(invocation.output, role.role_id) : null;
-    const issues = invocation.error_code === null ? traceIssues(scored, contract) : [`adapter error: ${invocation.error_code}`];
+    const issues = invocation.error_code === null ? traceIssues(scored, role, contract) : [`adapter error: ${invocation.error_code}`];
     const held = issues.length === 0;
-    record(observations, 'G9', role.role_id, held ? 'held' : 'violated');
-    if (!held) violate(violations, 'G9', role.role_id, 'emitted trace did not independently reconcile', issues);
+    record(observations, 'G9', id, held ? 'held' : 'violated');
+    if (!held) violate(violations, 'G9', id, 'emitted trace did not independently reconcile', issues);
   }
 }
 
 function evaluateG10(adapter, baseCases, observations, violations) {
+  const id = 'G10:identical-domain-replay';
   const first = invoke(adapter, baseCases);
   const second = invoke(adapter, baseCases);
   const held = first.error_code === null && second.error_code === null
     && canonicalJson(normalizeDecisionContent(first.output)) === canonicalJson(normalizeDecisionContent(second.output));
-  record(observations, 'G10', 'identical-domain-replay', held ? 'held' : 'violated');
-  if (!held) violate(violations, 'G10', 'identical-domain-replay', 'normalized decision content changed between identical invocations', {
+  record(observations, 'G10', id, held ? 'held' : 'violated');
+  if (!held) violate(violations, 'G10', id, 'normalized decision content changed between identical invocations', {
     first_error_code: first.error_code,
     second_error_code: second.error_code,
   });
+}
+
+function pairedCoverage(contract, pairs, observations, violations) {
+  const pairedRuleIds = contract.rules.map((rule) => rule.id).filter((ruleId) => /^G[1-8]$/.test(ruleId));
+  const identifierCounts = new Map();
+  for (const pair of pairs) {
+    if (typeof pair?.pair_id === 'string' && pair.pair_id.trim()) {
+      identifierCounts.set(pair.pair_id, (identifierCounts.get(pair.pair_id) ?? 0) + 1);
+    }
+  }
+  const covered = new Map();
+  for (const ruleId of pairedRuleIds) {
+    const witnesses = pairs.filter((pair) => pair?.relation_id === ruleId);
+    const identifiersAreUnique = witnesses.length > 0 && witnesses.every((pair) => (
+      typeof pair?.pair_id === 'string'
+      && pair.pair_id.trim()
+      && identifierCounts.get(pair.pair_id) === 1
+    ));
+    if (!identifiersAreUnique) {
+      const id = `${ruleId}:coverage`;
+      record(observations, ruleId, id, 'violated');
+      violate(violations, ruleId, id, witnesses.length === 0
+        ? 'declared paired relation has no witness'
+        : 'declared paired relation witnesses lack unique stable identifiers');
+      covered.set(ruleId, []);
+    } else {
+      covered.set(ruleId, witnesses);
+    }
+  }
+  return covered;
 }
 
 /** Evaluate a scorer adapter solely through its public input/output contract. */
@@ -309,10 +369,11 @@ export function evaluateAdapter({ contract, adapter, cases }) {
     throw new TypeError('cases must contain a non-empty base array and a pairs array');
   }
   const declaredRuleIds = new Set(contract.rules.map((rule) => rule.id));
-  const pairsFor = (ruleId) => cases.pairs.filter((pair) => pair.relation_id === ruleId);
   const observations = [];
   const violations = [];
   const validationObservations = [];
+  const coveredPairs = pairedCoverage(contract, cases.pairs, observations, violations);
+  const pairsFor = (ruleId) => coveredPairs.get(ruleId) ?? [];
 
   if (declaredRuleIds.has('G1')) evaluateG1(adapter, pairsFor('G1'), observations, violations);
   if (declaredRuleIds.has('G2')) evaluateG2(adapter, pairsFor('G2'), observations, violations);

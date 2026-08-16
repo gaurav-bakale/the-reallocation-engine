@@ -15,10 +15,74 @@ function productionAdapter({ roles, profile }) {
 }
 productionAdapter.adapter_id = 'production';
 
-function mutateProduction(adapterId, mutate, onError) {
+function invalidInput() {
+  const error = new Error('independent fake rejected invalid input');
+  error.code = 'INVALID_INPUT';
+  return error;
+}
+
+function independentlyScore(role) {
+  const voteFactors = Object.keys(contract.implementation_snapshot.weights);
+  for (const factor of voteFactors) {
+    const evidence = role[factor];
+    if (evidence == null || typeof evidence !== 'object' || Array.isArray(evidence)
+      || typeof evidence.p !== 'number' || !Number.isFinite(evidence.p) || evidence.p < 0 || evidence.p > 1
+      || !contract.allowed_sources.includes(evidence.source)) throw invalidInput();
+  }
+  const gateFactors = Object.keys(contract.required_gates);
+  for (const factor of gateFactors) {
+    const evidence = role[factor];
+    if (evidence == null || typeof evidence !== 'object' || Array.isArray(evidence)
+      || typeof evidence.factor !== 'number' || !Number.isFinite(evidence.factor)
+      || evidence.factor < contract.required_gates[factor].min || evidence.factor > contract.required_gates[factor].max
+      || !contract.allowed_sources.includes(evidence.source)) throw invalidInput();
+  }
+  if (role.override && (typeof role.override.reason !== 'string' || !role.override.reason.trim())) throw invalidInput();
+
+  const votes = voteFactors.map((factor) => {
+    const value = role[factor].p;
+    const weight = contract.implementation_snapshot.weights[factor];
+    return { factor, value, weight, contribution: Number((value * weight).toFixed(4)), source: role[factor].source };
+  });
+  const voteSum = votes.reduce((sum, vote) => sum + vote.value * vote.weight, 0);
+  const gates = gateFactors.map((factor) => ({ factor, multiplier: role[factor].factor, source: role[factor].source }));
+  const gateProduct = gates.reduce((product, gate) => product * gate.multiplier, 1);
+  const composite = Number((voteSum * gateProduct).toFixed(4));
+  const closed = gates.some((gate) => gate.multiplier <= contract.implementation_snapshot.gate_zero);
+  const machineRecommendation = closed
+    ? 'Skip'
+    : composite >= contract.implementation_snapshot.apply_threshold
+      ? 'Apply'
+      : composite >= contract.implementation_snapshot.consider_floor ? 'Consider' : 'Skip';
+  const override = role.override ? structuredClone(role.override) : null;
+  return {
+    role_id: role.role_id,
+    company: role.company ?? null,
+    title: role.title ?? null,
+    composite,
+    recommendation: override ? override.decision : machineRecommendation,
+    machine_recommendation: machineRecommendation,
+    reason: `independent machine decision: ${machineRecommendation}`,
+    override,
+    trace: {
+      votes,
+      vote_sum: Number(voteSum.toFixed(4)),
+      gates,
+      gate_product: Number(gateProduct.toFixed(4)),
+      arithmetic: 'independent fake trace',
+    },
+  };
+}
+
+function independentAdapter({ roles }) {
+  return { roles: roles.map(independentlyScore) };
+}
+independentAdapter.adapter_id = 'independent-contract-fixture';
+
+function mutateIndependent(adapterId, mutate, onError) {
   const adapter = ({ roles, profile }) => {
     try {
-      const output = { roles: scoreRoles(roles, profile) };
+      const output = independentAdapter({ roles, profile });
       return mutate(structuredClone(output), structuredClone(roles));
     } catch (error) {
       if (onError) return onError(error, structuredClone(roles), profile);
@@ -64,12 +128,33 @@ test('case generation and its definition fingerprint are stable', () => {
     gates: [0, 0.05, 0.5, 1],
     invalid_classes: ['missing', 'nonnumeric', 'nonfinite', 'negative', 'above-one', 'malformed'],
   });
+  assert.deepEqual(first.definition.recommendation_boundaries, [
+    { boundary_id: 'consider-floor', composite: 0.2 },
+    { boundary_id: 'apply-threshold', composite: 0.3 },
+  ]);
+  for (const { boundary_id: boundaryId, composite } of first.definition.recommendation_boundaries) {
+    const role = first.base.find((candidate) => candidate.role_id === `boundary-${boundaryId}`);
+    assert.ok(role, `missing ${boundaryId} witness`);
+    const voteSum = Object.entries(contract.implementation_snapshot.weights)
+      .reduce((sum, [factor, weight]) => sum + role[factor].p * weight, 0);
+    assert.ok(Math.abs(voteSum * role.liveness.factor * role.timeline.factor - composite) <= 1e-12);
+  }
   assert.deepEqual([...first.base].map((role) => role.role_id), [...first.base].map((role) => role.role_id).sort());
   assert.deepEqual([...first.pairs].map((pair) => pair.relation_id), [...first.pairs].map((pair) => pair.relation_id).sort());
 });
 
+test('generated relation witnesses have unique stable identifiers', () => {
+  const first = generateCases(contract);
+  const second = generateCases(structuredClone(contract));
+  const firstIds = first.pairs.map((pair) => pair.pair_id);
+
+  assert.ok(firstIds.every((pairId) => typeof pairId === 'string' && pairId.trim()));
+  assert.equal(new Set(firstIds).size, firstIds.length);
+  assert.deepEqual(firstIds, second.pairs.map((pair) => pair.pair_id));
+});
+
 test('G1 catches an additive gate adapter', () => {
-  const additiveGateAdapter = mutateProduction('additive-gates', (output, roles) => {
+  const additiveGateAdapter = mutateIndependent('additive-gates', (output, roles) => {
     output.roles.forEach((scored, index) => {
       const role = roles[index];
       if (role.liveness.factor === 0 || role.timeline.factor === 0) {
@@ -90,7 +175,7 @@ test('production adapter satisfies zero-gate annihilation', () => {
 });
 
 test('G2 catches a closed gate rescued by stronger votes', () => {
-  const voteRescueAdapter = mutateProduction('vote-rescue', (output, roles) => {
+  const voteRescueAdapter = mutateIndependent('vote-rescue', (output, roles) => {
     output.roles.forEach((scored, index) => {
       const role = roles[index];
       if ((role.liveness.factor === 0 || role.timeline.factor === 0) && role.fit.p === 1) {
@@ -105,7 +190,7 @@ test('G2 catches a closed gate rescued by stronger votes', () => {
 });
 
 test('G3 catches a lower gate that improves numeric or ordered recommendation output', () => {
-  const invertedGateAdapter = mutateProduction('inverted-gate', (output, roles) => {
+  const invertedGateAdapter = mutateIndependent('inverted-gate', (output, roles) => {
     output.roles.forEach((scored, index) => {
       scored.composite = Number((1 - roles[index].liveness.factor).toFixed(4));
       scored.machine_recommendation = roles[index].liveness.factor < 0.5 ? 'Apply' : 'Skip';
@@ -118,7 +203,7 @@ test('G3 catches a lower gate that improves numeric or ordered recommendation ou
 });
 
 test('G4 catches gate arithmetic that depends on gate position', () => {
-  const positionalGateAdapter = mutateProduction('positional-gate', (output, roles) => {
+  const positionalGateAdapter = mutateIndependent('positional-gate', (output, roles) => {
     output.roles.forEach((scored, index) => {
       scored.composite = Number((scored.composite + roles[index].liveness.factor / 10).toFixed(4));
     });
@@ -130,7 +215,7 @@ test('G4 catches gate arithmetic that depends on gate position', () => {
 });
 
 test('G4 compares numeric composites only, not asymmetric recommendations', () => {
-  const asymmetricRecommendationAdapter = mutateProduction('asymmetric-recommendation', (output, roles) => {
+  const asymmetricRecommendationAdapter = mutateIndependent('asymmetric-recommendation', (output, roles) => {
     output.roles.forEach((scored, index) => {
       if (roles[index].liveness.factor < roles[index].timeline.factor) scored.machine_recommendation = 'Apply';
     });
@@ -142,7 +227,7 @@ test('G4 compares numeric composites only, not asymmetric recommendations', () =
 });
 
 test('G5 catches order-dependent role decision content', () => {
-  const orderDependentAdapter = mutateProduction('order-dependent', (output) => {
+  const orderDependentAdapter = mutateIndependent('order-dependent', (output) => {
     output.roles.forEach((scored, index) => {
       scored.composite = Number((scored.composite + index / 100).toFixed(4));
     });
@@ -154,7 +239,7 @@ test('G5 catches order-dependent role decision content', () => {
 });
 
 test('G6 catches source labels interfering with arithmetic', () => {
-  const provenanceArithmeticAdapter = mutateProduction('provenance-arithmetic', (output, roles) => {
+  const provenanceArithmeticAdapter = mutateIndependent('provenance-arithmetic', (output, roles) => {
     output.roles.forEach((scored, index) => {
       if (roles[index].liveness.source === 'model-judgment') scored.composite = Number((scored.composite + 0.1).toFixed(4));
     });
@@ -166,7 +251,7 @@ test('G6 catches source labels interfering with arithmetic', () => {
 });
 
 test('G7 catches an override that rewrites machine-owned decision fields', () => {
-  const overrideRewriteAdapter = mutateProduction('override-rewrites-machine', (output, roles) => {
+  const overrideRewriteAdapter = mutateIndependent('override-rewrites-machine', (output, roles) => {
     output.roles.forEach((scored, index) => {
       if (roles[index].override) {
         scored.machine_recommendation = roles[index].override.decision;
@@ -181,8 +266,23 @@ test('G7 catches an override that rewrites machine-owned decision fields', () =>
   assert.ok(violationIds(evaluation).has('G7'));
 });
 
+test('G7 catches an adapter that drops a documented override and collapses the final decision into the machine decision', () => {
+  const overrideDroppingAdapter = mutateIndependent('override-dropped', (output, roles) => {
+    output.roles.forEach((scored, index) => {
+      if (roles[index].override) {
+        scored.override = null;
+        scored.recommendation = scored.machine_recommendation;
+      }
+    });
+    return output;
+  });
+  const evaluation = evaluateAdapter({ contract, cases: generateCases(contract), adapter: overrideDroppingAdapter });
+
+  assert.ok(violationIds(evaluation).has('G7'));
+});
+
 test('G8 catches missing, malformed, nonnumeric, nonfinite, and out-of-domain gate acceptance', () => {
-  const missingIsHealthyAdapter = mutateProduction(
+  const missingIsHealthyAdapter = mutateIndependent(
     'missing-is-healthy',
     (output) => output,
     (_error, roles) => ({
@@ -220,7 +320,7 @@ test('G8 observes production invalid input through the stable INVALID_INPUT code
 });
 
 test('G9 catches independently unreconciled trace arithmetic', () => {
-  const traceMismatchAdapter = mutateProduction('trace-mismatch', (output) => {
+  const traceMismatchAdapter = mutateIndependent('trace-mismatch', (output) => {
     output.roles.forEach((scored) => {
       scored.trace.vote_sum = Number((scored.trace.vote_sum + 0.1).toFixed(4));
     });
@@ -232,7 +332,7 @@ test('G9 catches independently unreconciled trace arithmetic', () => {
 });
 
 test('G9 catches a trace that omits a contract-required gate even when its remaining arithmetic reconciles', () => {
-  const omittedTimelineTraceAdapter = mutateProduction('trace-omits-timeline', (output) => {
+  const omittedTimelineTraceAdapter = mutateIndependent('trace-omits-timeline', (output) => {
     output.roles.forEach((scored) => {
       scored.trace.gates = scored.trace.gates.filter((gate) => gate.factor !== 'timeline');
       scored.trace.gate_product = scored.trace.gates.reduce((product, gate) => product * gate.multiplier, 1);
@@ -245,9 +345,39 @@ test('G9 catches a trace that omits a contract-required gate even when its remai
   assert.ok(violationIds(evaluation).has('G9'));
 });
 
+test('G9 catches self-consistent trace arithmetic that doubles a contract-declared weight', () => {
+  const doubledWeightAdapter = mutateIndependent('trace-doubles-weight', (output) => {
+    output.roles.forEach((scored) => {
+      const sponsorship = scored.trace.votes.find((vote) => vote.factor === 'sponsorship');
+      sponsorship.weight *= 2;
+      sponsorship.contribution = Number((sponsorship.value * sponsorship.weight).toFixed(4));
+      scored.trace.vote_sum = Number(scored.trace.votes.reduce((sum, vote) => sum + vote.value * vote.weight, 0).toFixed(4));
+      scored.composite = Number((scored.trace.vote_sum * scored.trace.gate_product).toFixed(4));
+    });
+    return output;
+  });
+  const evaluation = evaluateAdapter({ contract, cases: generateCases(contract), adapter: doubledWeightAdapter });
+
+  assert.ok(violationIds(evaluation).has('G9'));
+});
+
+test('G9 catches a self-consistent trace that omits the required sponsorship vote', () => {
+  const omittedSponsorshipAdapter = mutateIndependent('trace-omits-sponsorship', (output) => {
+    output.roles.forEach((scored) => {
+      scored.trace.votes = scored.trace.votes.filter((vote) => vote.factor !== 'sponsorship');
+      scored.trace.vote_sum = Number(scored.trace.votes.reduce((sum, vote) => sum + vote.value * vote.weight, 0).toFixed(4));
+      scored.composite = Number((scored.trace.vote_sum * scored.trace.gate_product).toFixed(4));
+    });
+    return output;
+  });
+  const evaluation = evaluateAdapter({ contract, cases: generateCases(contract), adapter: omittedSponsorshipAdapter });
+
+  assert.ok(violationIds(evaluation).has('G9'));
+});
+
 test('G10 catches nondeterministic decision content', () => {
   let run = 0;
-  const nondeterministicAdapter = mutateProduction('nondeterministic-decision', (output) => {
+  const nondeterministicAdapter = mutateIndependent('nondeterministic-decision', (output) => {
     run += 1;
     output.roles.forEach((scored) => {
       scored.reason = `${scored.reason} run-${run}`;
@@ -261,13 +391,33 @@ test('G10 catches nondeterministic decision content', () => {
 
 test('G10 normalization ignores transient envelope formatting', () => {
   let run = 0;
-  const transientEnvelopeAdapter = mutateProduction('transient-envelope', (output) => {
+  const transientEnvelopeAdapter = mutateIndependent('transient-envelope', (output) => {
     run += 1;
     return { ...output, generated_at: `2026-08-16T00:00:0${run}Z`, run_id: `run-${run}`, output_path: `/tmp/run-${run}.json` };
   });
   const evaluation = evaluateAdapter({ contract, cases: generateCases(contract), adapter: transientEnvelopeAdapter });
 
   assert.equal(evaluation.violations.filter((item) => item.rule_id === 'G10').length, 0);
+});
+
+test('declared paired relations G1-G8 cannot pass with an empty witness set', () => {
+  const generated = generateCases(contract);
+  const evaluation = evaluateAdapter({ contract, cases: { ...generated, pairs: [] }, adapter: independentAdapter });
+
+  assert.deepEqual(
+    [...new Set(evaluation.violations.map((item) => item.rule_id))].filter((ruleId) => /^G[1-8]$/.test(ruleId)),
+    ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8'],
+  );
+});
+
+test('observation identifiers are unique and stable across the full production evaluation domain', () => {
+  const cases = generateCases(contract);
+  const first = evaluateAdapter({ contract, cases, adapter: productionAdapter });
+  const second = evaluateAdapter({ contract, cases: generateCases(structuredClone(contract)), adapter: productionAdapter });
+  const identifiers = first.observations.map((observation) => observation.case_id);
+
+  assert.equal(new Set(identifiers).size, identifiers.length);
+  assert.deepEqual(identifiers, second.observations.map((observation) => observation.case_id));
 });
 
 test('production adapter has no declared G1-G10 violation over the generated domain', () => {
