@@ -1,7 +1,92 @@
 import { evaluateAdapter } from './invariants.mjs';
+import { loadContract } from './contract.mjs';
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function deepFreeze(value) {
+  if (Array.isArray(value)) value.forEach(deepFreeze);
+  else if (isPlainObject(value)) Object.values(value).forEach(deepFreeze);
+  return Object.freeze(value);
+}
+
+const MUTATION_CONTRACT = deepFreeze(structuredClone(
+  loadContract('recipes/contracts/role-scorer-gates.v1.json'),
+));
+
+function harnessError(reason, context = {}) {
+  const error = new Error(`mutation challenge harness error: ${reason}`);
+  error.name = 'MutationHarnessError';
+  error.code = 'MUTATION_HARNESS_ERROR';
+  error.reason = reason;
+  Object.assign(error, context);
+  return error;
+}
+
+function witnessIds(ruleId, cases) {
+  if (/^G[1-8]$/.test(ruleId)) {
+    return cases.pairs
+      .filter((pair) => pair?.relation_id === ruleId && typeof pair?.pair_id === 'string' && pair.pair_id.trim())
+      .map((pair) => pair.pair_id);
+  }
+  if (ruleId === 'G9') return cases.base.map((role) => `G9:${role.role_id}`);
+  if (ruleId === 'G10') return ['G10:identical-domain-replay'];
+  return [];
+}
+
+function preflightWitnesses(contract, cases, mutations) {
+  if (!isPlainObject(cases) || !Array.isArray(cases.base) || cases.base.length === 0 || !Array.isArray(cases.pairs)) {
+    throw harnessError('INVALID_CHALLENGE_CASES');
+  }
+  const declaredRules = new Set(contract.rules.map((rule) => rule.id));
+  const witnesses = new Map();
+  for (const ruleId of declaredRules) {
+    const identifiers = witnessIds(ruleId, cases);
+    if (identifiers.length === 0 || new Set(identifiers).size !== identifiers.length) {
+      throw harnessError('MISSING_TARGET_WITNESS', { rule_id: ruleId });
+    }
+    witnesses.set(ruleId, new Set(identifiers));
+  }
+  for (const pair of cases.pairs) {
+    if (!['named', 'generated'].includes(pair.fixture_class)
+      || !['boundary', 'interior'].includes(pair.value_class)) {
+      throw harnessError('INVALID_COUNTEREXAMPLE_METADATA', { case_id: pair.pair_id ?? null });
+    }
+  }
+  for (const declaredMutation of mutations) {
+    for (const ruleId of declaredMutation.targeted_rules) {
+      if (!declaredRules.has(ruleId)) {
+        throw harnessError('UNKNOWN_TARGET_RULE', { mutation_id: declaredMutation.id, rule_id: ruleId });
+      }
+    }
+  }
+  return witnesses;
+}
+
+function validateMutationDeclarations(mutations) {
+  const identifiers = new Set();
+  for (const declaredMutation of mutations) {
+    const valid = isPlainObject(declaredMutation)
+      && typeof declaredMutation.id === 'string'
+      && declaredMutation.id.trim()
+      && typeof declaredMutation.adapter === 'function'
+      && Array.isArray(declaredMutation.targeted_rules)
+      && declaredMutation.targeted_rules.length > 0
+      && declaredMutation.targeted_rules.every((ruleId) => typeof ruleId === 'string' && ruleId.trim());
+    if (!valid || identifiers.has(declaredMutation?.id)) {
+      throw harnessError('INVALID_MUTATION_DECLARATION', { mutation_id: declaredMutation?.id ?? null });
+    }
+    identifiers.add(declaredMutation.id);
+  }
+}
+
+function hasErrorCode(value, accepted) {
+  if (Array.isArray(value)) return value.some((item) => hasErrorCode(item, accepted));
+  if (!isPlainObject(value)) return false;
+  return Object.entries(value).some(([key, item]) => (
+    (key === 'error_code' && accepted(item)) || hasErrorCode(item, accepted)
+  ));
 }
 
 function invalidInput(message) {
@@ -96,7 +181,8 @@ function scoredRole(role, terms, composite, machineRecommendation, traceGateProd
   };
 }
 
-function gateAsVoteAdapter({ roles, contract }) {
+function gateAsVoteAdapter({ roles }) {
+  const contract = MUTATION_CONTRACT;
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract);
@@ -109,7 +195,8 @@ function gateAsVoteAdapter({ roles, contract }) {
 }
 gateAsVoteAdapter.adapter_id = 'gate-as-vote';
 
-function livenessIgnoredAdapter({ roles, contract }) {
+function livenessIgnoredAdapter({ roles }) {
+  const contract = MUTATION_CONTRACT;
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract);
@@ -122,7 +209,8 @@ function livenessIgnoredAdapter({ roles, contract }) {
 }
 livenessIgnoredAdapter.adapter_id = 'liveness-ignored';
 
-function timelineIgnoredAdapter({ roles, contract }) {
+function timelineIgnoredAdapter({ roles }) {
+  const contract = MUTATION_CONTRACT;
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract);
@@ -135,7 +223,8 @@ function timelineIgnoredAdapter({ roles, contract }) {
 }
 timelineIgnoredAdapter.adapter_id = 'timeline-ignored';
 
-function missingIsHealthyAdapter({ roles, contract }) {
+function missingIsHealthyAdapter({ roles }) {
+  const contract = MUTATION_CONTRACT;
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract, { missingHealthy: true });
@@ -147,7 +236,8 @@ function missingIsHealthyAdapter({ roles, contract }) {
 }
 missingIsHealthyAdapter.adapter_id = 'missing-is-healthy';
 
-function invalidValueClampedAdapter({ roles, contract }) {
+function invalidValueClampedAdapter({ roles }) {
+  const contract = MUTATION_CONTRACT;
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract, { clampInvalid: true });
@@ -159,7 +249,8 @@ function invalidValueClampedAdapter({ roles, contract }) {
 }
 invalidValueClampedAdapter.adapter_id = 'invalid-value-clamped';
 
-function overrideRewritesMachineAdapter({ roles, contract }) {
+function overrideRewritesMachineAdapter({ roles }) {
+  const contract = MUTATION_CONTRACT;
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract);
@@ -175,7 +266,8 @@ function overrideRewritesMachineAdapter({ roles, contract }) {
 }
 overrideRewritesMachineAdapter.adapter_id = 'override-rewrites-machine';
 
-function provenanceDroppedAdapter({ roles, contract }) {
+function provenanceDroppedAdapter({ roles }) {
+  const contract = MUTATION_CONTRACT;
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract);
@@ -223,18 +315,29 @@ export function selectCanonicalCounterexample(violations) {
 /** Run declared faulty adapters against the same black-box invariant evaluator. */
 export function runMutationChallenge({ contract, cases, mutations = MUTATIONS }) {
   if (!Array.isArray(mutations) || mutations.length === 0) throw new TypeError('mutations must be a non-empty array');
+  validateMutationDeclarations(mutations);
+  const witnesses = preflightWitnesses(contract, cases, mutations);
   return mutations.map((declaredMutation) => {
-    if (!isPlainObject(declaredMutation) || typeof declaredMutation.id !== 'string' || !declaredMutation.id.trim()
-      || typeof declaredMutation.adapter !== 'function'
-      || !Array.isArray(declaredMutation.targeted_rules) || declaredMutation.targeted_rules.length === 0) {
-      throw new TypeError('each mutation must declare id, adapter, and targeted_rules');
+    const evaluation = evaluateAdapter({ contract, cases, adapter: declaredMutation.adapter });
+    if (evaluation.validation_observations.some((observation) => observation.rule_id === 'ADAPTER_OUTPUT')) {
+      throw harnessError('INVALID_ADAPTER_OUTPUT', { mutation_id: declaredMutation.id });
     }
-    const adapter = ({ roles, profile }) => declaredMutation.adapter({ roles, profile, contract });
-    adapter.adapter_id = declaredMutation.id;
-    const evaluation = evaluateAdapter({ contract, cases, adapter });
+    if (hasErrorCode(evaluation.violations, (code) => code === 'UNSTABLE_ERROR' || code === 'INVALID_ADAPTER_OUTPUT')) {
+      throw harnessError('UNSTABLE_ADAPTER_ERROR', { mutation_id: declaredMutation.id });
+    }
+    if (evaluation.adapter_errors.length > 0) {
+      const reason = evaluation.adapter_errors.some((error) => error.error_code === 'INVALID_ADAPTER_OUTPUT')
+        ? 'INVALID_ADAPTER_OUTPUT'
+        : 'UNSTABLE_ADAPTER_ERROR';
+      throw harnessError(reason, { mutation_id: declaredMutation.id });
+    }
     const violations = evaluation.violations.map((violation) => ({ ...violation, mutation_id: declaredMutation.id }));
     const targeted = new Set(declaredMutation.targeted_rules);
-    const targetedViolations = violations.filter((violation) => targeted.has(violation.rule_id));
+    const targetedViolations = violations.filter((violation) => (
+      targeted.has(violation.rule_id)
+      && witnesses.get(violation.rule_id)?.has(violation.case_id)
+      && !hasErrorCode(violation, (code) => code !== null)
+    ));
     return {
       mutation_id: declaredMutation.id,
       state: targetedViolations.length > 0 ? 'killed' : 'survived',

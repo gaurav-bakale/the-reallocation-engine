@@ -46,6 +46,8 @@ function pairSortKey(pair) {
   return canonicalJson({
     pair_id: pair.pair_id,
     relation_id: pair.relation_id,
+    fixture_class: pair.fixture_class,
+    value_class: pair.value_class,
     base_ids: roleIds(pair.base),
     transformed_ids: roleIds(pair.transformed),
     transformed: stableValue(pair.transformed),
@@ -65,10 +67,12 @@ function roleTemplate(roleId) {
   };
 }
 
-function addPair(pairs, relationId, witnessId, base, transformed) {
+function addPair(pairs, relationId, witnessId, base, transformed, fixtureClass, valueClass) {
   pairs.push({
     pair_id: `${relationId}:${witnessId}`,
     relation_id: relationId,
+    fixture_class: fixtureClass,
+    value_class: valueClass,
     base: clone(base),
     transformed: clone(transformed),
   });
@@ -90,8 +94,12 @@ export function loadNamedCases(filePath) {
   return roles;
 }
 
-function generateGrid() {
-  const roles = [];
+function generateGrid(contract) {
+  const entries = [];
+  const gateBoundaryValues = new Set([
+    contract.implementation_snapshot.gate_zero,
+    ...Object.values(contract.required_gates).flatMap(({ min, max }) => [min, max]),
+  ]);
   for (const [sponsorshipIndex, sponsorship] of REPRESENTATIVE_VALUES.votes.entries()) {
     for (const [fitIndex, fit] of REPRESENTATIVE_VALUES.votes.entries()) {
       for (const [qualityIndex, roleQuality] of REPRESENTATIVE_VALUES.votes.entries()) {
@@ -103,13 +111,21 @@ function generateGrid() {
             role.role_quality.p = roleQuality;
             role.liveness.factor = liveness;
             role.timeline.factor = timeline;
-            roles.push(role);
+            const isBoundary = [sponsorship, fit, roleQuality].some((value) => value === 0 || value === 1)
+              || [liveness, timeline].some((value) => gateBoundaryValues.has(value));
+            entries.push({
+              role,
+              metadata: {
+                fixture_class: 'generated',
+                value_class: isBoundary ? 'boundary' : 'interior',
+              },
+            });
           }
         }
       }
     }
   }
-  return roles;
+  return entries;
 }
 
 function generateBoundaryRole(boundaryId, targetComposite, weights, allocationOrder) {
@@ -135,7 +151,7 @@ function generateRelationPairs(named, contract) {
   for (const gate of ['liveness', 'timeline']) {
     const transformed = clone(healthy);
     transformed[gate].factor = 0;
-    addPair(pairs, 'G1', `${gate}-zero`, healthy, transformed);
+    addPair(pairs, 'G1', `${gate}-zero`, healthy, transformed, 'named', 'boundary');
   }
 
   for (const gate of ['liveness', 'timeline']) {
@@ -148,7 +164,8 @@ function generateRelationPairs(named, contract) {
       for (const value of REPRESENTATIVE_VALUES.votes) {
         const transformed = clone(closed);
         transformed[vote].p = value;
-        addPair(pairs, 'G2', `${gate}-closed:${vote}:${value}`, closed, transformed);
+        addPair(pairs, 'G2', `${gate}-closed:${vote}:${value}`, closed, transformed, 'named',
+          value === 0 || value === 1 ? 'boundary' : 'interior');
       }
     }
   }
@@ -157,7 +174,8 @@ function generateRelationPairs(named, contract) {
     for (const lower of REPRESENTATIVE_VALUES.gates.filter((value) => value < 1)) {
       const transformed = clone(healthy);
       transformed[gate].factor = lower;
-      addPair(pairs, 'G3', `${gate}-lowered:${lower}`, healthy, transformed);
+      addPair(pairs, 'G3', `${gate}-lowered:${lower}`, healthy, transformed, 'named',
+        lower === 0 || lower === contract.implementation_snapshot.gate_zero ? 'boundary' : 'interior');
     }
   }
 
@@ -166,10 +184,10 @@ function generateRelationPairs(named, contract) {
   unswapped.timeline.factor = 1;
   const swapped = clone(unswapped);
   [swapped.liveness.factor, swapped.timeline.factor] = [unswapped.timeline.factor, unswapped.liveness.factor];
-  addPair(pairs, 'G4', 'gate-swap', unswapped, swapped);
+  addPair(pairs, 'G4', 'gate-swap', unswapped, swapped, 'named', 'boundary');
 
   const batch = named.map((role) => clone(role));
-  addPair(pairs, 'G5', 'reverse-named-batch', batch, [...batch].reverse());
+  addPair(pairs, 'G5', 'reverse-named-batch', batch, [...batch].reverse(), 'named', 'interior');
 
   const alternateSource = Object.fromEntries(
     contract.allowed_sources.map((source, index, sources) => [source, sources[(index + 1) % sources.length]]),
@@ -177,20 +195,20 @@ function generateRelationPairs(named, contract) {
   for (const factor of ['sponsorship', 'fit', 'role_quality', 'liveness', 'timeline']) {
     const transformed = clone(healthy);
     transformed[factor].source = alternateSource[transformed[factor].source];
-    addPair(pairs, 'G6', `${factor}-source-change`, healthy, transformed);
+    addPair(pairs, 'G6', `${factor}-source-change`, healthy, transformed, 'named', 'interior');
   }
 
   const noOverride = clone(named.find((role) => role.role_id === 'named-documented-override'));
   const documentedOverride = clone(noOverride);
   delete noOverride.override;
-  addPair(pairs, 'G7', 'documented-override', noOverride, documentedOverride);
+  addPair(pairs, 'G7', 'documented-override', noOverride, documentedOverride, 'named', 'interior');
   const closedWithoutOverride = clone(named.find((role) => role.role_id === 'named-ghost-posting'));
   const closedWithOverride = clone(closedWithoutOverride);
   closedWithOverride.override = { decision: 'Apply', reason: 'A fictional reviewer recorded private counterevidence.' };
-  addPair(pairs, 'G7', 'closed-gate-override', closedWithoutOverride, closedWithOverride);
+  addPair(pairs, 'G7', 'closed-gate-override', closedWithoutOverride, closedWithOverride, 'named', 'boundary');
   const blankReason = clone(healthy);
   blankReason.override = { decision: 'Apply', reason: '   ' };
-  addPair(pairs, 'G7', 'blank-override-reason', healthy, blankReason);
+  addPair(pairs, 'G7', 'blank-override-reason', healthy, blankReason, 'named', 'interior');
 
   const invalidValues = new Map([
     ['nonnumeric', '0.5'],
@@ -206,7 +224,8 @@ function generateRelationPairs(named, contract) {
       if (validationClass === 'missing') delete transformed[gate];
       else if (validationClass === 'malformed') transformed[gate] = invalidValues.get(validationClass);
       else transformed[gate].factor = invalidValues.get(validationClass);
-      addPair(pairs, 'G8', `${gate}:${validationClass}`, healthy, transformed);
+      addPair(pairs, 'G8', `${gate}:${validationClass}`, healthy, transformed, 'generated',
+        validationClass === 'negative' || validationClass === 'above-one' ? 'boundary' : 'interior');
     }
   }
 
@@ -244,6 +263,27 @@ export function generateCases(contract) {
   const boundaryRoles = recommendationBoundaries.map(({ boundary_id: boundaryId, composite }) => (
     generateBoundaryRole(boundaryId, composite, contract.implementation_snapshot.weights, boundaryAllocationOrder)
   ));
-  const base = [...boundaryRoles, ...named, ...generateGrid()].sort((left, right) => left.role_id.localeCompare(right.role_id));
-  return { base, pairs: generateRelationPairs(named, contract), definition };
+  const namedBoundaryIds = new Set(['named-ch16-impossible-timeline', 'named-ghost-posting']);
+  const baseEntries = [
+    ...boundaryRoles.map((role) => ({ role, metadata: { fixture_class: 'generated', value_class: 'boundary' } })),
+    ...named.map((role) => ({
+      role,
+      metadata: { fixture_class: 'named', value_class: namedBoundaryIds.has(role.role_id) ? 'boundary' : 'interior' },
+    })),
+    ...generateGrid(contract),
+  ].sort((left, right) => left.role.role_id.localeCompare(right.role.role_id));
+  const base = baseEntries.map(({ role }) => role);
+  const baseMetadata = Object.fromEntries(baseEntries.map(({ role, metadata }) => [role.role_id, metadata]));
+  const pairs = generateRelationPairs(named, contract);
+  const counterexampleClassificationFingerprint = sha256({
+    base: baseEntries.map(({ role, metadata }) => ({ role_id: role.role_id, ...metadata })),
+    pairs: pairs.map(({ pair_id: pairId, fixture_class: fixtureClass, value_class: valueClass }) => ({
+      pair_id: pairId,
+      fixture_class: fixtureClass,
+      value_class: valueClass,
+    })),
+  });
+  definition.counterexample_classification_fingerprint = counterexampleClassificationFingerprint;
+  definition.fingerprint = sha256({ ...definitionWithoutFingerprint, counterexample_classification_fingerprint: counterexampleClassificationFingerprint });
+  return { base, base_metadata: baseMetadata, pairs, definition };
 }

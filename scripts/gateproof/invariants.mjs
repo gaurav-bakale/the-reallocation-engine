@@ -57,25 +57,18 @@ function annotateViolations(violations, cases, contract) {
   const pairs = new Map(cases.pairs.map((pair) => [pair.pair_id, pair]));
   const baseRoles = new Map(cases.base.map((role) => [role.role_id, role]));
   const declaredDomain = cases.definition?.fixture_domain ?? contract.fixture_domain;
-  const boundaryNumbers = new Set([
-    contract.implementation_snapshot.apply_threshold,
-    contract.implementation_snapshot.consider_floor,
-    contract.implementation_snapshot.gate_zero,
-    ...Object.values(contract.required_gates).flatMap(({ min, max }) => [min, max]),
-  ]);
   return violations.map((violation) => {
     const pair = pairs.get(violation.case_id);
     const baseRoleId = violation.rule_id === 'G9' ? violation.case_id.slice(3) : null;
     const baseRole = baseRoleId ? baseRoles.get(baseRoleId) : null;
+    const metadata = pair ?? cases.base_metadata?.[baseRoleId] ?? {};
     const identifiers = [...new Set(roleIds(pair?.base ?? baseRole))].sort();
     const changes = pair ? changedFields(pair.base, pair.transformed) : [];
-    const isBoundary = identifiers.some((roleId) => roleId.startsWith('boundary-'))
-      || changes.some(({ after }) => typeof after === 'number' && boundaryNumbers.has(after));
     return {
       ...violation,
       changed_field_count: changes.length,
-      fixture_class: identifiers.some((roleId) => roleId.startsWith('named-')) ? 'named' : 'generated',
-      value_class: isBoundary ? 'boundary' : 'interior',
+      fixture_class: metadata.fixture_class ?? 'generated',
+      value_class: metadata.value_class ?? 'interior',
       role_id: identifiers[0] ?? violation.case_id,
       declared_domain: declaredDomain,
     };
@@ -127,11 +120,24 @@ function adapterOutputIssues(inputRoles, output) {
   return [...new Set(issues)].sort();
 }
 
-function outputValidatedAdapter(adapter, validationObservations) {
+function outputValidatedAdapter(adapter, validationObservations, adapterErrors) {
   let invocationNumber = 0;
   return (args) => {
     invocationNumber += 1;
-    const output = adapter(args);
+    let output;
+    try {
+      output = adapter(args);
+    } catch (error) {
+      const errorCode = typeof error?.code === 'string' ? error.code : 'UNSTABLE_ERROR';
+      if (errorCode !== 'INVALID_INPUT') {
+        adapterErrors.push({
+          rule_id: 'ADAPTER_ERROR',
+          case_id: `ADAPTER_ERROR:invocation-${String(invocationNumber).padStart(4, '0')}`,
+          error_code: errorCode,
+        });
+      }
+      throw error;
+    }
     const issues = adapterOutputIssues(args.roles, output);
     if (issues.length) {
       for (const validationClass of issues) {
@@ -491,7 +497,8 @@ export function evaluateAdapter({ contract, adapter, cases }) {
   const observations = [];
   const violations = [];
   const validationObservations = [];
-  const checkedAdapter = outputValidatedAdapter(adapter, validationObservations);
+  const adapterErrors = [];
+  const checkedAdapter = outputValidatedAdapter(adapter, validationObservations, adapterErrors);
   const coveredPairs = pairedCoverage(contract, cases.pairs, observations, violations);
   const pairsFor = (ruleId) => coveredPairs.get(ruleId) ?? [];
 
@@ -511,5 +518,6 @@ export function evaluateAdapter({ contract, adapter, cases }) {
     observations: stableSort(observations),
     violations: stableSort(annotateViolations(violations, cases, contract)),
     validation_observations: stableSort(validationObservations),
+    adapter_errors: stableSort(adapterErrors),
   };
 }
