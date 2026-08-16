@@ -26,6 +26,21 @@ direction features. See `scripts/bls/README.md`.
 Maintained resume generation scripts for anonymized Markdown CV examples. See
 `scripts/resumes/README.md`.
 
+## gateproof/
+
+Local, synthetic assurance checks for the production role scorer's hard-gate
+contract. These commands use no network, credentials, or private ATS data:
+
+```bash
+npm run gateproof          # fast no-write production check
+npm run gateproof:audit    # evidence-writing check plus mutation challenge
+```
+
+The audit command writes a no-overwrite JSON record under `logs/` and its
+Markdown human view under `reports/generated/`. Implementation exists, but a
+stored run still requires named-human review before any adequacy or lifecycle
+promotion claim.
+
 ## svg-to-png.mjs
 
 Converts every `images/**/*.svg` to a 300dpi PNG. Idempotent — skips

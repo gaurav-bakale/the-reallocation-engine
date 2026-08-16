@@ -1136,13 +1136,30 @@ function preparePublishedResult(result, request, outputBefore) {
   return published;
 }
 
-function publishValidatedPair(result, published) {
+function captureStagedPair(result) {
+  const jsonText = fs.readFileSync(result.evidencePaths.jsonPath, 'utf8');
+  const markdown = fs.readFileSync(result.evidencePaths.markdownPath, 'utf8');
+  verifyEvidencePair(result.envelope, jsonText, markdown);
+  return { jsonText, markdown };
+}
+
+function publishValidatedPair(stagedPair, published) {
   const created = [];
   try {
-    fs.copyFileSync(result.evidencePaths.jsonPath, published.evidencePaths.jsonPath, fs.constants.COPYFILE_EXCL);
     created.push(published.evidencePaths.jsonPath);
-    fs.copyFileSync(result.evidencePaths.markdownPath, published.evidencePaths.markdownPath, fs.constants.COPYFILE_EXCL);
+    try {
+      fs.writeFileSync(published.evidencePaths.jsonPath, stagedPair.jsonText, { encoding: 'utf8', flag: 'wx' });
+    } catch (error) {
+      if (error?.code === 'EEXIST') created.pop();
+      throw error;
+    }
     created.push(published.evidencePaths.markdownPath);
+    try {
+      fs.writeFileSync(published.evidencePaths.markdownPath, stagedPair.markdown, { encoding: 'utf8', flag: 'wx' });
+    } catch (error) {
+      if (error?.code === 'EEXIST') created.pop();
+      throw error;
+    }
     return published;
   } catch (error) {
     for (const createdPath of created.reverse()) {
@@ -1156,9 +1173,14 @@ function publishValidatedPair(result, published) {
   }
 }
 
-function runFreshWorker(request) {
+function runFreshWorker(request, { stagingCleanup = fs.rmSync } = {}) {
   const failure = () => workerFailureResult(request);
   let stagingRoot;
+  const cleanupStaging = () => {
+    if (!stagingRoot) return;
+    stagingCleanup(stagingRoot, { recursive: true, force: true });
+    stagingRoot = undefined;
+  };
   try {
     const outputBefore = captureOutputState(request.logsDir, request.reportsDir);
     const repositoryBefore = captureRepositoryTree(request.root);
@@ -1203,12 +1225,22 @@ function runFreshWorker(request) {
       const writesPair = request.mode === 'audit' && [0, 3, 4].includes(result.exitCode);
       if (writesPair) assertStagedAuditPairOnly(result, stagingLogsDir, stagingReportsDir);
       else if (!stagedOutputIsEmpty(stagingLogsDir, stagingReportsDir)) throw new TypeError('worker wrote unexpected evidence');
-      if (!writesPair) return result;
+      if (!writesPair) {
+        cleanupStaging();
+        return result;
+      }
       const published = preparePublishedResult(result, request, outputBefore);
       assertContractAndSourcesUnchanged(request);
       assertRepositoryTreeUnchanged(request.root, repositoryBefore);
       assertStagedAuditPairOnly(result, stagingLogsDir, stagingReportsDir);
-      return publishValidatedPair(result, published);
+      const stagedPair = captureStagedPair(result);
+      cleanupStaging();
+      assertContractAndSourcesUnchanged(request);
+      assertRepositoryTreeUnchanged(request.root, repositoryBefore);
+      if (!outputStateMatches(outputBefore, captureOutputState(request.logsDir, request.reportsDir))) {
+        throw new TypeError('audit output changed before publication');
+      }
+      return publishValidatedPair(stagedPair, published);
     } catch {
       return failure();
     }
@@ -1216,7 +1248,11 @@ function runFreshWorker(request) {
     return failure();
   } finally {
     if (stagingRoot && fs.existsSync(stagingRoot)) {
-      fs.rmSync(stagingRoot, { recursive: true, force: true });
+      try {
+        fs.rmSync(stagingRoot, { recursive: true, force: true });
+      } catch {
+        // A cleanup exception never escapes the stable RunResult boundary.
+      }
     }
   }
 }
@@ -1276,10 +1312,14 @@ export async function runGateProof(options = {}) {
     now = undefined,
     adapter = undefined,
     mutationSet = undefined,
+    stagingCleanup = undefined,
   } = options;
   const root = options.root === undefined ? DEFAULT_ROOT : options.root;
   if (!isValidMode(mode)) {
     return stopped(EXIT_CODES.INVALID_INPUT);
+  }
+  if (stagingCleanup !== undefined && typeof stagingCleanup !== 'function') {
+    return contextualize(stopped(EXIT_CODES.INVALID_INPUT), DEFAULT_EXECUTION_CONTEXT);
   }
 
   let logsDir;
@@ -1330,7 +1370,7 @@ export async function runGateProof(options = {}) {
     timestamp,
     expectedContractFingerprint,
     expectedSourceSets,
-  });
+  }, { stagingCleanup: stagingCleanup ?? fs.rmSync });
 }
 
 async function runCli(argv) {

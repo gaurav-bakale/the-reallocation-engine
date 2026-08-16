@@ -454,6 +454,53 @@ test('final stdout validation fails before publication and a clean retry can pub
   }
 });
 
+test('a staging cleanup exception returns exit 6 before publication and the same run retries cleanly', async () => {
+  const root = makeRepositoryCopy();
+  const output = makeOutputDirs();
+  let cleanedStagingRoot;
+  let cleanupCalls = 0;
+  const cleanupThenFail = (stagingRoot) => {
+    cleanedStagingRoot = stagingRoot;
+    cleanupCalls += 1;
+    fs.rmSync(stagingRoot, { recursive: true, force: true });
+    const error = new Error('injected staging cleanup failure');
+    error.code = 'EIO';
+    throw error;
+  };
+  try {
+    const failed = await runGateProof({
+      mode: 'audit',
+      root,
+      logsDir: output.logsDir,
+      reportsDir: output.reportsDir,
+      now: FIXED_NOW,
+      stagingCleanup: cleanupThenFail,
+    });
+    assert.equal(failed.exitCode, 6);
+    assert.equal(failed.stopCondition, 'HARNESS_ERROR');
+    assert.equal(failed.stdout, 'Stop condition: HARNESS_ERROR\n');
+    assert.equal(cleanupCalls, 1);
+    assert.ok(cleanedStagingRoot);
+    assert.equal(fs.existsSync(cleanedStagingRoot), false);
+    assert.deepEqual(fs.readdirSync(output.logsDir), []);
+    assert.deepEqual(fs.readdirSync(output.reportsDir), []);
+
+    const successfulRetry = await runGateProof({
+      mode: 'audit',
+      root,
+      logsDir: output.logsDir,
+      reportsDir: output.reportsDir,
+      now: FIXED_NOW,
+    });
+    assert.equal(successfulRetry.exitCode, 0);
+    assert.deepEqual(fs.readdirSync(output.logsDir), [path.basename(successfulRetry.evidencePaths.jsonPath)]);
+    assert.deepEqual(fs.readdirSync(output.reportsDir), [path.basename(successfulRetry.evidencePaths.markdownPath)]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(output.root, { recursive: true, force: true });
+  }
+});
+
 test('malformed contract exits 2 without evidence output', async () => {
   const root = makeRepositoryCopy();
   const output = makeOutputDirs();

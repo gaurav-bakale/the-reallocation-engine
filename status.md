@@ -1,9 +1,10 @@
 ---
 project: the-reallocation-engine
 status: active
-updated: 2026-06-25
+updated: 2026-08-16
 canonical: [SNICKERDOODLE.md, DOMAIN.md, AGENTS.md, outline.md, book.md, chapters/]
 next:
+  - "Run and review the stored GateProof audit; keep its recipe/card DRAFT until a named-human adequacy attestation exists"
   - "Attest adequacy of the honest run (review reports/generated/oferta-2026-06-14.md) to promote `oferta` past DRAFT (gap #4)"
   - "Confirm the scorer [VERIFY] defaults (role_quality weight, Consider-band floor) vs docs/search-profile-design.md"
 blocked_by: null
@@ -16,12 +17,15 @@ _Read this first for current state._ `DOMAIN.md` = what the repo **is**; `logs/R
 ## Where things stand
 - **Manuscript:** 21 chapter files drafted (`chapters/00`–`99`), introduction through back matter.
 - **Pipeline (runnable today):** SEC Form D, BLS/O*NET extracts, ATS scan/liveness, resumes → PDF, the Ch.11 Bayesian role scorer (`npm run score`), plus `npm run doctor` and `npm run verify`.
+- **GateProof (implemented, review still gated):** `npm run gateproof` is the no-write hard-gate contract check; `npm run gateproof:audit` is the evidence-writing mutation challenge. The recipe/card are `DRAFT`, and no human adequacy attestation has been recorded.
 - **Context architecture:** root `AGENTS.md`/`CLAUDE.md` compile from `instructions/` modules; `.claude/` hooks (archive-guard + conformance) and a CI drift-guard are in place.
 - **Data:** full SEC/BLS datasets are gitignored; small samples are shipped — see `DATA.md`.
-- **Recipes:** all 42 carry lifecycle frontmatter; all are still `status: DRAFT`.
+- **Recipes:** the doctor reports 47 tracked Markdown recipe surfaces with lifecycle frontmatter: 46 `DRAFT` and 1 `RUNNABLE-SAMPLE`. The GateProof recipe and card are both `DRAFT`.
 
 ## The one thing that matters next
 **Attest the honest run (gap #4).** The first gated, logged run is done — `oferta` (Ch.11 scorer) ran clean in sample mode and reproduces the book (see `reports/generated/oferta-2026-06-14.md`). The only thing left is *your* adequacy attestation, which promotes `oferta` past `DRAFT`.
+
+For GateProof, the next gate is earlier: execute the stored audit command, read and reconcile its JSON/Markdown pair, deliberately exercise a named break, and obtain named-human review. Implementation alone is not evidence of adequacy.
 
 ## Open questions / decisions pending
 - **Run-envelope schema** — defined in `recipes/pipeline.md` (worked sample: `data/examples/run-envelope.json`). The remaining step is wiring the Ch.7–10 feeds to *emit* it, tied to the honest run.

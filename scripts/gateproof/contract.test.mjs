@@ -54,6 +54,15 @@ const valid = {
   },
 };
 
+function frontmatterContractVersion(filePath) {
+  const source = fs.readFileSync(filePath, 'utf8');
+  const match = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(source);
+  assert.ok(match, `${filePath} must start with YAML frontmatter`);
+  const version = /^contract_version:\s*([^\s#]+)\s*(?:#.*)?$/m.exec(match[1]);
+  assert.ok(version, `${filePath} frontmatter must declare contract_version`);
+  return version[1];
+}
+
 test('canonical JSON ignores object insertion order', () => {
   assert.equal(canonicalJson({ b: 2, a: 1 }), canonicalJson({ a: 1, b: 2 }));
 });
@@ -189,6 +198,35 @@ test('drift checker returns one mismatch when an implementation snapshot field i
         path: 'implementation_snapshot.unsettled',
         expected: valid.implementation_snapshot.unsettled,
         observed: undefined,
+      }],
+    },
+  );
+});
+
+test('real recipe and card frontmatter match the contract and an in-memory mismatch is detected', () => {
+  const storedContract = loadContract('recipes/contracts/role-scorer-gates.v1.json');
+  const linkedVersions = {
+    recipe: frontmatterContractVersion(storedContract.linked_artifacts.recipe),
+    card: frontmatterContractVersion(storedContract.linked_artifacts.card),
+    fixture_domain: storedContract.fixture_domain,
+  };
+  const implementation = {
+    contract_version: storedContract.contract_version,
+    implementation_snapshot: storedContract.implementation_snapshot,
+  };
+
+  assert.deepEqual(checkDrift(storedContract, implementation, linkedVersions), {
+    ok: true,
+    mismatches: [],
+  });
+  assert.deepEqual(
+    checkDrift(storedContract, implementation, { ...linkedVersions, card: '1.0.1' }),
+    {
+      ok: false,
+      mismatches: [{
+        path: 'linked_artifacts.card.contract_version',
+        expected: '1.0.0',
+        observed: '1.0.1',
       }],
     },
   );
