@@ -500,6 +500,63 @@ test('mutation counterexamples are recomputed with the approved canonical select
   assert.throws(() => buildEvidence(context), /mutation counterexample contradicts canonical witness/);
 });
 
+test('a valid targeted witness cannot hide a fabricated mutation harness error record', () => {
+  const context = fixedContext();
+  const result = context.mutation_results.find((item) => item.mutation_id === 'gate-as-vote');
+  result.violations.push({
+    ...structuredClone(result.violations[0]),
+    detail: 'fabricated harness failure beside a real semantic witness',
+    error_code: 'MUTATION_HARNESS_ERROR',
+  });
+
+  const envelope = buildEvidence(context);
+  const markdown = renderAssuranceCase(envelope);
+  assert.equal(envelope.mutations.summary.numerator, 7, 'the legitimate targeted witness remains a semantic kill');
+  assert.deepEqual(envelope.mutations.mutation_evidence_errors, [{
+    mutation_id: 'gate-as-vote',
+    violation_index: 1,
+    rule_id: 'G1',
+    case_id: 'G1:witness',
+    error_codes: ['MUTATION_HARNESS_ERROR'],
+    reasons: ['ERROR_CODED_MUTATION_EVIDENCE'],
+  }]);
+  assert.equal(envelope.outcome.status, 'failed');
+  assert.ok(envelope.outcome.failure_reasons.includes('MUTATION_EVIDENCE_ERRORS'));
+  assert.equal(envelope.conclusion, null);
+  assert.match(markdown, /gate-as-vote[^\n]*G1:witness[^\n]*MUTATION_HARNESS_ERROR[^\n]*ERROR_CODED_MUTATION_EVIDENCE/);
+  assert.doesNotMatch(markdown, new RegExp(BOUNDED_CONCLUSION.replaceAll('.', '\\.')));
+});
+
+test('valid non-targeted semantic mutation violations are accepted and fully classified', () => {
+  const context = fixedContext();
+  const result = context.mutation_results.find((item) => item.mutation_id === 'gate-as-vote');
+  result.violations.push({
+    ...structuredClone(result.violations[0]),
+    rule_id: 'G2',
+    case_id: 'G2:witness',
+    detail: 'legitimate non-targeted semantic witness',
+  });
+
+  const envelope = buildEvidence(context);
+  assert.deepEqual(envelope.mutations.mutation_evidence_errors, []);
+  assert.deepEqual(envelope.mutations.mutation_violation_review, {
+    denominator: 8,
+    members: [
+      'gate-as-vote:0',
+      'gate-as-vote:1',
+      'invalid-value-clamped:0',
+      'liveness-ignored:0',
+      'missing-is-healthy:0',
+      'override-rewrites-machine:0',
+      'provenance-dropped:0',
+      'timeline-ignored:0',
+    ],
+  });
+  assert.deepEqual(envelope.mutations.semantic_mutation_violations, envelope.mutations.mutation_violation_review);
+  assert.equal(envelope.outcome.status, 'clean');
+  assert.equal(envelope.conclusion, BOUNDED_CONCLUSION);
+});
+
 test('validation responses reconcile to every declared G8 and blank-reason G7 invalid case', () => {
   const duplicate = fixedContext();
   duplicate.evaluation.validation_observations.push(structuredClone(duplicate.evaluation.validation_observations[1]));
@@ -688,6 +745,9 @@ test('all stored count summaries are recomputed during publication and contradic
     (envelope) => { envelope.relations[0].violated.denominator += 1; },
     (envelope) => { envelope.trace_reconciliation.held.numerator += 1; },
     (envelope) => { envelope.mutations.summary.denominator += 1; },
+    (envelope) => { envelope.mutations.mutation_violation_review.denominator += 1; },
+    (envelope) => { envelope.mutations.semantic_mutation_violations.denominator += 1; },
+    (envelope) => { envelope.mutations.mutation_evidence_errors.push({ mutation_id: 'fabricated' }); },
     (envelope) => { envelope.violation_summary.denominator += 1; },
     (envelope) => { envelope.adapter_error_summary.denominator += 1; },
     (envelope) => { envelope.counterexamples.pop(); },

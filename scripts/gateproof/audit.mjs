@@ -267,21 +267,25 @@ function buildValidation(evaluation, cases, relations, adapterErrors) {
   };
 }
 
-function hasMutationErrorCode(value, seen = new Set()) {
-  if (value === null || typeof value !== 'object') return false;
-  if (seen.has(value)) return false;
+function collectMutationErrorCodes(value, seen = new Set(), codes = []) {
+  if (value === null || typeof value !== 'object') return codes;
+  if (seen.has(value)) return codes;
   seen.add(value);
-  if (!Array.isArray(value) && Object.hasOwn(value, 'error_code') && value.error_code !== null) return true;
-  return Object.values(value).some((item) => hasMutationErrorCode(item, seen));
+  if (!Array.isArray(value) && Object.hasOwn(value, 'error_code') && value.error_code !== null) {
+    codes.push(String(value.error_code));
+  }
+  for (const item of Object.values(value)) collectMutationErrorCodes(item, seen, codes);
+  return [...new Set(codes)].sort(compareUtf8);
 }
 
-function isEligibleMutationWitness(item, mutationId, targetedRules, expectedWitnesses, declaredDomain) {
-  return isPlainObject(item)
+function classifyMutationViolation(item, mutationId, expectedWitnesses, declaredDomain) {
+  const errorCodes = collectMutationErrorCodes(item);
+  const reasons = [];
+  const validShape = isPlainObject(item)
     && typeof item.rule_id === 'string'
-    && targetedRules.includes(item.rule_id)
+    && item.rule_id.trim().length > 0
     && typeof item.case_id === 'string'
-    && !item.case_id.includes(':coverage')
-    && expectedWitnesses.get(item.rule_id)?.has(item.case_id)
+    && item.case_id.trim().length > 0
     && item.mutation_id === mutationId
     && typeof item.detail === 'string'
     && item.detail.trim().length > 0
@@ -291,8 +295,15 @@ function isEligibleMutationWitness(item, mutationId, targetedRules, expectedWitn
     && ['boundary', 'interior'].includes(item.value_class)
     && typeof item.role_id === 'string'
     && item.role_id.trim().length > 0
-    && item.declared_domain === declaredDomain
-    && !hasMutationErrorCode(item);
+    && item.declared_domain === declaredDomain;
+  if (!validShape) reasons.push('MALFORMED_MUTATION_EVIDENCE');
+  if (errorCodes.length > 0) reasons.push('ERROR_CODED_MUTATION_EVIDENCE');
+  if (isPlainObject(item) && typeof item.case_id === 'string' && item.case_id.includes(':coverage')) {
+    reasons.push('COVERAGE_MUTATION_EVIDENCE');
+  } else if (validShape && !expectedWitnesses.get(item.rule_id)?.has(item.case_id)) {
+    reasons.push('NON_WITNESS_MUTATION_EVIDENCE');
+  }
+  return { semantic: reasons.length === 0, errorCodes, reasons };
 }
 
 function buildMutations(mutationResults, cases, contract) {
@@ -304,6 +315,9 @@ function buildMutations(mutationResults, cases, contract) {
     rule.id,
     new Set(expectedObservationMembers(rule.id, cases)),
   ]));
+  const mutationEvidenceErrors = [];
+  const reviewedViolationMembers = [];
+  const semanticViolationMembers = [];
   for (const result of results) {
     const targetedRules = DECLARED_MUTATIONS.get(result.mutation_id);
     if (!targetedRules) throw new TypeError(`unknown declared mutation: ${result.mutation_id}`);
@@ -311,13 +325,31 @@ function buildMutations(mutationResults, cases, contract) {
       throw new TypeError(`mutation targeted rules contradict declaration: ${result.mutation_id}`);
     }
     const violations = requireArray(result.violations, `${result.mutation_id}.violations`);
-    const targetedViolations = violations.filter((item) => isEligibleMutationWitness(
-      item,
-      result.mutation_id,
-      targetedRules,
-      expectedWitnesses,
-      contract.fixture_domain,
-    ));
+    const semanticViolations = [];
+    violations.forEach((item, violationIndex) => {
+      const violationMember = `${result.mutation_id}:${violationIndex}`;
+      reviewedViolationMembers.push(violationMember);
+      const classification = classifyMutationViolation(
+        item,
+        result.mutation_id,
+        expectedWitnesses,
+        contract.fixture_domain,
+      );
+      if (classification.semantic) {
+        semanticViolations.push(item);
+        semanticViolationMembers.push(violationMember);
+      } else {
+        mutationEvidenceErrors.push({
+          mutation_id: result.mutation_id,
+          violation_index: violationIndex,
+          rule_id: isPlainObject(item) && typeof item.rule_id === 'string' ? item.rule_id : null,
+          case_id: isPlainObject(item) && typeof item.case_id === 'string' ? item.case_id : null,
+          error_codes: classification.errorCodes,
+          reasons: classification.reasons,
+        });
+      }
+    });
+    const targetedViolations = semanticViolations.filter((item) => targetedRules.includes(item.rule_id));
     const derivedState = targetedViolations.length > 0 ? 'killed' : 'survived';
     if (result.state !== derivedState) {
       throw new TypeError(`mutation state contradicts valid targeted witnesses: ${result.mutation_id}`);
@@ -343,6 +375,15 @@ function buildMutations(mutationResults, cases, contract) {
       complete: missingMembers.length === 0,
     },
     summary: { numerator: members.length, denominator: declaredMembers.length, members, survivors },
+    mutation_violation_review: {
+      denominator: reviewedViolationMembers.length,
+      members: reviewedViolationMembers,
+    },
+    semantic_mutation_violations: {
+      denominator: semanticViolationMembers.length,
+      members: semanticViolationMembers,
+    },
+    mutation_evidence_errors: mutationEvidenceErrors,
   };
 }
 
@@ -416,6 +457,7 @@ function deriveOutcome({ exitCode, stopCondition, relations, validation, mutatio
   if (!validation.reconciliation.complete) failureReasons.push('INVALID_EVIDENCE_RECONCILIATION');
   if (!mutations.declared_coverage.complete) failureReasons.push('INCOMPLETE_MUTATION_COVERAGE');
   if (mutations.summary.survivors.length > 0) failureReasons.push('MUTATION_SURVIVORS');
+  if (mutations.mutation_evidence_errors.length > 0) failureReasons.push('MUTATION_EVIDENCE_ERRORS');
   return {
     status: failureReasons.length === 0 ? 'clean' : 'failed',
     failure_reasons: failureReasons,
@@ -683,6 +725,20 @@ export function renderAssuranceCase(envelope) {
     ...envelope.mutations.results.map((result) => (
       `| ${markdownCell(result.mutation_id)} | ${markdownCell(result.state)} | ${markdownCell(members(result.targeted_rules))} |`
     )),
+    '',
+    '### Mutation evidence errors',
+    '',
+    `Mutation violation records reviewed: ${envelope.mutations.mutation_violation_review.denominator} (${members(envelope.mutations.mutation_violation_review.members)})`,
+    `Semantic mutation violations: ${envelope.mutations.semantic_mutation_violations.denominator} (${members(envelope.mutations.semantic_mutation_violations.members)})`,
+    `Mutation evidence errors: ${envelope.mutations.mutation_evidence_errors.length}`,
+    '',
+    '| Mutation | Violation index | Rule | Case | Error codes | Reasons |',
+    '|---|---:|---|---|---|---|',
+    ...(envelope.mutations.mutation_evidence_errors.length
+      ? envelope.mutations.mutation_evidence_errors.map((item) => (
+        `| ${markdownCell(item.mutation_id)} | ${item.violation_index} | ${markdownCell(item.rule_id ?? '—')} | ${markdownCell(item.case_id ?? '—')} | ${markdownCell(members(item.error_codes))} | ${markdownCell(members(item.reasons))} |`
+      ))
+      : ['| — | — | — | — | None recorded | None recorded |']),
     '',
     '## Canonical counterexamples',
     '',
