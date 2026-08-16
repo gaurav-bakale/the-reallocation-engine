@@ -1256,6 +1256,12 @@ function verifyPairAgreement(envelope, jsonText, markdown) {
   if (markdown !== renderAssuranceCase(stored)) throw harnessError('PAIR_MARKDOWN_MISMATCH');
 }
 
+/** Re-open and independently verify an already-written JSON/Markdown evidence pair. */
+export function verifyEvidencePair(envelope, jsonText, markdown) {
+  verifyPairAgreement(envelope, jsonText, markdown);
+  return true;
+}
+
 function writeClosedTemp(fileOps, tempPath, content, createdPaths) {
   let descriptor;
   createdPaths.add(tempPath);

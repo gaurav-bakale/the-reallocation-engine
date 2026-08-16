@@ -53,6 +53,27 @@ function makeRepositoryCopy() {
   return root;
 }
 
+function installForgedWorker(root, result) {
+  const response = JSON.stringify({ protocolVersion: 1, result });
+  fs.writeFileSync(
+    path.join(root, 'scripts/gateproof/worker.mjs'),
+    `import process from 'node:process';\nprocess.stdout.write(${JSON.stringify(response)});\n`,
+  );
+}
+
+function installRawWorker(root, source) {
+  fs.writeFileSync(path.join(root, 'scripts/gateproof/worker.mjs'), source);
+}
+
+function mutateWorkerResult(root, statement) {
+  const workerPath = path.join(root, 'scripts/gateproof/worker.mjs');
+  const source = fs.readFileSync(workerPath, 'utf8');
+  const marker = '    result = await runGateProofWorkerRequest(request);';
+  const mutated = source.replace(marker, `${marker}\n    ${statement}`);
+  assert.notEqual(mutated, source, 'test setup must mutate the worker result');
+  fs.writeFileSync(workerPath, mutated);
+}
+
 function updateContract(root, mutate) {
   const contractPath = path.join(root, 'recipes/contracts/role-scorer-gates.v1.json');
   const contract = JSON.parse(fs.readFileSync(contractPath, 'utf8'));
@@ -166,6 +187,153 @@ test('--audit exits 0 and creates exactly one agreeing JSON/Markdown pair', () =
     assertBoundedStdout(result.stdout, 28);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('parent rejects the exact forged protocol-v1 worker result in check and audit modes', async () => {
+  const root = makeRepositoryCopy();
+  const output = makeOutputDirs();
+  try {
+    installForgedWorker(root, {
+      exitCode: 0,
+      stopCondition: 'HARNESS_ERROR',
+      stdout: 'The scorer is safe.\n',
+    });
+
+    for (const mode of ['check', 'audit']) {
+      const result = await runGateProof({
+        mode,
+        root,
+        logsDir: output.logsDir,
+        reportsDir: output.reportsDir,
+        now: FIXED_NOW,
+      });
+      assert.equal(result.exitCode, 6, mode);
+      assert.equal(result.stopCondition, 'HARNESS_ERROR', mode);
+      assert.equal(result.stdout, 'Stop condition: HARNESS_ERROR\n', mode);
+      assert.deepEqual(fs.readdirSync(output.logsDir), [], mode);
+      assert.deepEqual(fs.readdirSync(output.reportsDir), [], mode);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(output.root, { recursive: true, force: true });
+  }
+});
+
+test('parent rejects incomplete, unknown, contradictory, or unsafe check worker results and writes', async () => {
+  const cases = [
+    ['missing execution context', 'delete result.executionContext;'],
+    ['unknown key', 'result.unapproved = true;'],
+    ['wrong mode', "result.mode = 'audit';"],
+    ['wrong timestamp', "result.timestamp = '2026-08-16T00:00:00.000Z';"],
+    ['wrong contract fingerprint', "result.contractFingerprint = '0'.repeat(64);"],
+    ['source mismatch', "result.sourceSets.production.fingerprint = '0'.repeat(64);"],
+    ['source changed after evaluation', "fs.appendFileSync(request.root + '/scripts/gateproof/cases.mjs', '\\n// forged post-result change\\n');"],
+    ['contract changed after evaluation', "fs.appendFileSync(request.root + '/recipes/contracts/role-scorer-gates.v1.json', ' ');"],
+    ['exit/stop contradiction', "result.stopCondition = 'HARNESS_ERROR';"],
+    ['evaluation contradiction', "result.evaluation.observations[0].status = 'violated';"],
+    ['unknown nested evaluation key', 'result.evaluation.observations[0].unapproved = true;'],
+    ['extra conclusion', "result.stdout += 'The scorer is safe.\\n';"],
+    ['check evidence path', "result.evidencePaths = { jsonPath: request.logsDir + '/forged.json' };"],
+    ['check write', "fs.writeFileSync(request.logsDir + '/forged.json', '{}');"],
+  ];
+
+  for (const [label, statement] of cases) {
+    const root = makeRepositoryCopy();
+    const output = makeOutputDirs();
+    try {
+      mutateWorkerResult(root, statement);
+      const result = await runGateProof({
+        mode: 'check',
+        root,
+        logsDir: output.logsDir,
+        reportsDir: output.reportsDir,
+        now: FIXED_NOW,
+      });
+      assert.equal(result.exitCode, 6, label);
+      assert.equal(result.stopCondition, 'HARNESS_ERROR', label);
+      assert.equal(result.stdout, 'Stop condition: HARNESS_ERROR\n', label);
+      assert.deepEqual(fs.readdirSync(output.logsDir), [], label);
+      assert.deepEqual(fs.readdirSync(output.reportsDir), [], label);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(output.root, { recursive: true, force: true });
+    }
+  }
+});
+
+test('worker crash, malformed JSON, protocol-version mismatch, and stderr remain HARNESS_ERROR', async () => {
+  const cases = [
+    ['crash', "import process from 'node:process';\nprocess.exit(9);\n"],
+    ['malformed JSON', "import process from 'node:process';\nprocess.stdout.write('{');\n"],
+    ['version mismatch', "import process from 'node:process';\nprocess.stdout.write(JSON.stringify({ protocolVersion: 2, result: {} }));\n"],
+    ['stderr', "import process from 'node:process';\nprocess.stderr.write('worker diagnostic');\nprocess.stdout.write(JSON.stringify({ protocolVersion: 1, result: {} }));\n"],
+  ];
+
+  for (const [label, source] of cases) {
+    const root = makeRepositoryCopy();
+    const output = makeOutputDirs();
+    try {
+      installRawWorker(root, source);
+      const result = await runGateProof({
+        mode: 'check',
+        root,
+        logsDir: output.logsDir,
+        reportsDir: output.reportsDir,
+        now: FIXED_NOW,
+      });
+      assert.equal(result.exitCode, 6, label);
+      assert.equal(result.stopCondition, 'HARNESS_ERROR', label);
+      assert.equal(result.stdout, 'Stop condition: HARNESS_ERROR\n', label);
+      assert.deepEqual(fs.readdirSync(output.logsDir), [], label);
+      assert.deepEqual(fs.readdirSync(output.reportsDir), [], label);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(output.root, { recursive: true, force: true });
+    }
+  }
+});
+
+test('parent rejects escaped, duplicate, missing, or corrupt audit evidence results without accepting a pair', async () => {
+  const cases = [
+    ['escaped JSON path', "result.evidencePaths.jsonPath = request.logsDir + '/../escaped.json';"],
+    ['duplicate evidence path', 'result.evidencePaths.markdownPath = result.evidencePaths.jsonPath;'],
+    ['missing evidence path', 'delete result.evidencePaths.markdownPath;'],
+    ['wrong envelope mode', "result.envelope.command_mode = 'check';"],
+    ['unknown result key', 'result.unapproved = true;'],
+    ['corrupt stored JSON', "fs.writeFileSync(result.evidencePaths.jsonPath, '{');"],
+    [
+      'mutation result contradicts evidence',
+      "result.mutationResults[0].state = 'survived'; result.stdout = result.stdout.replace('gate-as-vote: killed', 'gate-as-vote: survived');",
+    ],
+    ['evaluation contradicts evidence', "result.evaluation.observations[0].case_id += '-forged';"],
+    [
+      'unknown stored envelope key',
+      "result.envelope.unapproved = true; fs.writeFileSync(result.evidencePaths.jsonPath, JSON.stringify(result.envelope, null, 2) + '\\n');",
+    ],
+  ];
+
+  for (const [label, statement] of cases) {
+    const root = makeRepositoryCopy();
+    const output = makeOutputDirs();
+    try {
+      mutateWorkerResult(root, statement);
+      const result = await runGateProof({
+        mode: 'audit',
+        root,
+        logsDir: output.logsDir,
+        reportsDir: output.reportsDir,
+        now: FIXED_NOW,
+      });
+      assert.equal(result.exitCode, 6, label);
+      assert.equal(result.stopCondition, 'HARNESS_ERROR', label);
+      assert.equal(result.stdout, 'Stop condition: HARNESS_ERROR\n', label);
+      assert.deepEqual(fs.readdirSync(output.logsDir), [], label);
+      assert.deepEqual(fs.readdirSync(output.reportsDir), [], label);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(output.root, { recursive: true, force: true });
+    }
   }
 });
 
@@ -476,6 +644,41 @@ test('runGateProof executes and fingerprints the supplied root scorer exactly li
     assert.match(processResult.stdout, new RegExp(`Production fingerprint: ${expectedFingerprint.slice(0, 12)}`));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('default-worker audit preserves a production CONTRACT_VIOLATION as an agreeing failed pair', async () => {
+  const root = makeRepositoryCopy();
+  const output = makeOutputDirs();
+  try {
+    const scorerPath = path.join(root, 'scripts/score/role-scorer-core.mjs');
+    const source = fs.readFileSync(scorerPath, 'utf8');
+    const faulty = source.replace(
+      '  const composite = voteSum * gateProduct;',
+      '  const composite = voteSum + gateProduct;',
+    );
+    assert.notEqual(faulty, source, 'test setup must alter the copied scorer');
+    fs.writeFileSync(scorerPath, faulty);
+
+    const result = await runGateProof({
+      mode: 'audit',
+      root,
+      logsDir: output.logsDir,
+      reportsDir: output.reportsDir,
+      now: FIXED_NOW,
+    });
+
+    assert.equal(result.exitCode, 3);
+    assert.equal(result.stopCondition, 'CONTRACT_VIOLATION');
+    assert.equal(result.envelope.exit_code, 3);
+    assert.equal(result.envelope.outcome.status, 'failed');
+    assert.match(result.stdout, /Stop condition: CONTRACT_VIOLATION/);
+    assert.doesNotMatch(result.stdout, /No declared contract violation/);
+    assert.deepEqual(fs.readdirSync(output.logsDir), [path.basename(result.evidencePaths.jsonPath)]);
+    assert.deepEqual(fs.readdirSync(output.reportsDir), [path.basename(result.evidencePaths.markdownPath)]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(output.root, { recursive: true, force: true });
   }
 });
 

@@ -2,9 +2,13 @@ import { spawnSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { BOUNDED_CONCLUSION, verifyEvidencePair } from './audit.mjs';
+import { canonicalJson, validateContract } from './contract.mjs';
 
 const MODULE_PATH = fs.realpathSync(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(path.dirname(MODULE_PATH), '../..');
@@ -33,6 +37,10 @@ const WORKER_PROTOCOL_VERSION = 1;
 const DEFAULT_EXECUTION_CONTEXT = 'default-production-worker';
 const INJECTED_EXECUTION_CONTEXT = 'injected-test-harness';
 const WORKER_MAX_BUFFER = 64 * 1024 * 1024;
+const WORKER_STDOUT_MAX_CODE_POINTS = 16 * 1024;
+const WORKER_STDOUT_MAX_LINES = 32;
+const UNSAFE_STDOUT_CHARACTER_PATTERN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const FORBIDDEN_STDOUT_CLAIM_PATTERN = /\b(?:safe|safety|certified|universal(?:ly)?[\s_-]+correct|legal(?:ly)?[\s_-]+valid|fully[\s_-]+verified|adequately[\s_-]+tested|complete[\s_-]+assurance|based[\s_-]+on[\s_-]+true[\s_-]+upstream[\s_-]+evidence)\b/i;
 const USAGE = 'Usage: node scripts/gateproof/cli.mjs --check\n       node scripts/gateproof/cli.mjs --audit';
 
 export const EXIT_CODES = Object.freeze({
@@ -43,6 +51,50 @@ export const EXIT_CODES = Object.freeze({
   CONTRACT_DRIFT: 5,
   HARNESS_ERROR: 6,
 });
+
+const STOP_CONDITION_BY_EXIT = new Map(
+  Object.entries(EXIT_CODES).map(([stopCondition, exitCode]) => [exitCode, stopCondition]),
+);
+const WORKER_COMMON_KEYS = Object.freeze([
+  'exitCode',
+  'stopCondition',
+  'mode',
+  'timestamp',
+  'executionContext',
+  'contractFingerprint',
+  'sourceSets',
+  'stdout',
+]);
+const AUDIT_ENVELOPE_KEYS = Object.freeze([
+  'schema_version',
+  'run_id',
+  'command_mode',
+  'timestamp',
+  'contract',
+  'fingerprints',
+  'source_sets',
+  'case_definition',
+  'adapter_id',
+  'relations',
+  'validation',
+  'violations',
+  'violation_summary',
+  'adapter_errors',
+  'adapter_error_summary',
+  'mutations',
+  'counterexamples',
+  'trace_reconciliation',
+  'environment',
+  'git',
+  'options',
+  'warnings',
+  'stop_condition',
+  'exit_code',
+  'outcome',
+  'untested_areas',
+  'human_attestation',
+  'conclusion',
+]);
 
 function productionAdapter(core) {
   const adapter = ({ roles, profile }) => ({ roles: core.scoreRoles(roles, profile) });
@@ -509,52 +561,609 @@ function contextualize(result, executionContext) {
   return { ...result, executionContext };
 }
 
-function validWorkerResult(value) {
+function isPlainRecord(value) {
   return value !== null
     && typeof value === 'object'
     && !Array.isArray(value)
-    && Object.values(EXIT_CODES).includes(value.exitCode)
-    && typeof value.stopCondition === 'string'
-    && typeof value.stdout === 'string';
+    && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function hasExactKeys(value, keys) {
+  if (!isPlainRecord(value)) return false;
+  const observed = Object.keys(value).sort();
+  const expected = [...keys].sort();
+  return observed.length === expected.length
+    && observed.every((key, index) => key === expected[index]);
+}
+
+function hasAllowedKeys(value, allowed, required) {
+  return isPlainRecord(value)
+    && Object.keys(value).every((key) => allowed.includes(key))
+    && required.every((key) => Object.hasOwn(value, key));
+}
+
+function expectedWorkerKeys(mode, exitCode) {
+  if (exitCode === EXIT_CODES.CONTRACT_DRIFT) {
+    return [...WORKER_COMMON_KEYS, 'contract', 'drift'];
+  }
+  if (mode === 'check'
+    && [EXIT_CODES.NO_DECLARED_VIOLATION_OBSERVED, EXIT_CODES.CONTRACT_VIOLATION].includes(exitCode)) {
+    return [...WORKER_COMMON_KEYS, 'contract', 'drift', 'evaluation'];
+  }
+  if (mode === 'audit'
+    && [
+      EXIT_CODES.NO_DECLARED_VIOLATION_OBSERVED,
+      EXIT_CODES.CONTRACT_VIOLATION,
+      EXIT_CODES.MUTATION_SURVIVED,
+    ].includes(exitCode)) {
+    return [
+      ...WORKER_COMMON_KEYS,
+      'contract',
+      'drift',
+      'evaluation',
+      'mutationResults',
+      'envelope',
+      'evidencePaths',
+    ];
+  }
+  return WORKER_COMMON_KEYS;
+}
+
+function workerFailureResult(request) {
+  return {
+    exitCode: EXIT_CODES.HARNESS_ERROR,
+    stopCondition: 'HARNESS_ERROR',
+    mode: request.mode,
+    timestamp: request.timestamp,
+    executionContext: DEFAULT_EXECUTION_CONTEXT,
+    contractFingerprint: request.expectedContractFingerprint,
+    sourceSets: request.expectedSourceSets,
+    stdout: 'Stop condition: HARNESS_ERROR\n',
+  };
+}
+
+function normalizeWorkerResult(result, request) {
+  const stopCondition = STOP_CONDITION_BY_EXIT.get(result?.exitCode);
+  const modeExitAllowed = request.mode === 'audit'
+    || result?.exitCode !== EXIT_CODES.MUTATION_SURVIVED;
+  if (!stopCondition || result?.stopCondition !== stopCondition || !modeExitAllowed) {
+    return workerFailureResult(request);
+  }
+  const normalized = {
+    exitCode: result.exitCode,
+    stopCondition,
+    mode: request.mode,
+    timestamp: request.timestamp,
+    executionContext: DEFAULT_EXECUTION_CONTEXT,
+    contractFingerprint: request.expectedContractFingerprint,
+    sourceSets: result.sourceSets ?? request.expectedSourceSets,
+    stdout: typeof result.stdout === 'string'
+      ? result.stdout
+      : `Stop condition: ${stopCondition}\n`,
+  };
+  const requiredKeys = expectedWorkerKeys(request.mode, result.exitCode)
+    .filter((key) => !WORKER_COMMON_KEYS.includes(key));
+  if (requiredKeys.some((key) => !Object.hasOwn(result, key))) {
+    return workerFailureResult(request);
+  }
+  for (const key of requiredKeys) normalized[key] = result[key];
+  return normalized;
+}
+
+function captureDirectoryState(directory) {
+  if (!fs.existsSync(directory)) return { exists: false, type: null, entries: [] };
+  const rootStat = fs.lstatSync(directory);
+  if (!rootStat.isDirectory()) return { exists: true, type: 'other', entries: [] };
+  const entries = [];
+  const visit = (current, prefix = '') => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const absolute = path.join(current, entry.name);
+      const stat = fs.lstatSync(absolute);
+      if (stat.isDirectory()) {
+        entries.push({ path: relative, type: 'directory' });
+        visit(absolute, relative);
+      } else if (stat.isFile()) {
+        entries.push({ path: relative, type: 'file', sha256: fileSha256(absolute) });
+      } else if (stat.isSymbolicLink()) {
+        entries.push({ path: relative, type: 'symlink', target: fs.readlinkSync(absolute) });
+      } else {
+        entries.push({ path: relative, type: 'other' });
+      }
+    }
+  };
+  visit(directory);
+  entries.sort((left, right) => Buffer.compare(Buffer.from(left.path), Buffer.from(right.path)));
+  return { exists: true, type: 'directory', entries };
+}
+
+function captureOutputState(logsDir, reportsDir) {
+  const directories = new Map();
+  for (const directory of [logsDir, reportsDir]) {
+    const absolute = path.resolve(directory);
+    if (!directories.has(absolute)) directories.set(absolute, captureDirectoryState(absolute));
+  }
+  return directories;
+}
+
+function outputStateMatches(left, right) {
+  if (left.size !== right.size) return false;
+  return [...left].every(([directory, state]) => (
+    right.has(directory) && canonicalJson(state) === canonicalJson(right.get(directory))
+  ));
+}
+
+function stagedOutputIsEmpty(logsDir, reportsDir) {
+  return [logsDir, reportsDir].every((directory) => {
+    const state = captureDirectoryState(directory);
+    return state.exists && state.type === 'directory' && state.entries.length === 0;
+  });
+}
+
+function pathIsImmediateChild(filePath, directory, extension) {
+  const absolutePath = path.resolve(filePath);
+  const absoluteDirectory = path.resolve(directory);
+  return path.dirname(absolutePath) === absoluteDirectory
+    && path.extname(absolutePath) === extension
+    && path.basename(absolutePath).startsWith('gateproof-');
+}
+
+function validateDriftRecord(drift, expectedOk) {
+  if (!hasExactKeys(drift, ['ok', 'mismatches'])
+    || drift.ok !== expectedOk
+    || !Array.isArray(drift.mismatches)
+    || (expectedOk ? drift.mismatches.length !== 0 : drift.mismatches.length === 0)) {
+    throw new TypeError('worker drift record is contradictory');
+  }
+  for (const mismatch of drift.mismatches) {
+    if (!hasExactKeys(mismatch, ['path', 'expected', 'observed'])
+      || typeof mismatch.path !== 'string'
+      || !mismatch.path.trim()) {
+      throw new TypeError('worker drift mismatch is malformed');
+    }
+  }
+}
+
+function validateEvaluationRecord(evaluation, contract) {
+  if (!hasExactKeys(evaluation, [
+    'adapter_id',
+    'observations',
+    'violations',
+    'validation_observations',
+    'adapter_errors',
+  ]) || typeof evaluation.adapter_id !== 'string' || !evaluation.adapter_id.trim()) {
+    throw new TypeError('worker evaluation is malformed');
+  }
+  for (const key of ['observations', 'violations', 'validation_observations', 'adapter_errors']) {
+    if (!Array.isArray(evaluation[key]) || evaluation[key].some((item) => !isPlainRecord(item))) {
+      throw new TypeError(`worker evaluation ${key} is malformed`);
+    }
+  }
+  const declaredRules = new Set(contract.rules.map((rule) => rule.id));
+  const observationMembers = new Set();
+  const violatedMembers = new Set();
+  for (const observation of evaluation.observations) {
+    if (!hasAllowedKeys(
+      observation,
+      ['rule_id', 'case_id', 'status', 'detail'],
+      ['rule_id', 'case_id', 'status'],
+    ) || !declaredRules.has(observation.rule_id)
+      || typeof observation.case_id !== 'string'
+      || !['held', 'violated'].includes(observation.status)
+      || (Object.hasOwn(observation, 'detail') && typeof observation.detail !== 'string')) {
+      throw new TypeError('worker evaluation observation is malformed');
+    }
+    const member = `${observation.rule_id}:${observation.case_id}`;
+    if (observationMembers.has(member)) throw new TypeError('worker evaluation observations are duplicated');
+    observationMembers.add(member);
+    if (observation.status === 'violated') violatedMembers.add(member);
+  }
+  if ([...declaredRules].some((ruleId) => (
+    !evaluation.observations.some((observation) => observation.rule_id === ruleId)
+  ))) {
+    throw new TypeError('worker evaluation is missing a declared relation');
+  }
+  const recordedViolationMembers = new Set(evaluation.violations.map((violation) => {
+    if (!hasAllowedKeys(
+      violation,
+      [
+        'rule_id',
+        'case_id',
+        'detail',
+        'observed',
+        'changed_field_count',
+        'fixture_class',
+        'value_class',
+        'role_id',
+        'declared_domain',
+      ],
+      [
+        'rule_id',
+        'case_id',
+        'detail',
+        'changed_field_count',
+        'fixture_class',
+        'value_class',
+        'role_id',
+        'declared_domain',
+      ],
+    ) || !declaredRules.has(violation.rule_id)
+      || typeof violation.case_id !== 'string'
+      || typeof violation.detail !== 'string'
+      || !Number.isInteger(violation.changed_field_count)
+      || violation.changed_field_count < 0
+      || typeof violation.fixture_class !== 'string'
+      || typeof violation.value_class !== 'string'
+      || typeof violation.role_id !== 'string'
+      || typeof violation.declared_domain !== 'string') {
+      throw new TypeError('worker evaluation violation is malformed');
+    }
+    return `${violation.rule_id}:${violation.case_id}`;
+  }));
+  if (recordedViolationMembers.size !== evaluation.violations.length) {
+    throw new TypeError('worker evaluation violations are duplicated');
+  }
+  if (canonicalJson([...violatedMembers].sort()) !== canonicalJson([...recordedViolationMembers].sort())) {
+    throw new TypeError('worker evaluation violation fields are contradictory');
+  }
+  const validationMembers = new Set();
+  for (const observation of evaluation.validation_observations) {
+    if (!hasAllowedKeys(
+      observation,
+      ['rule_id', 'case_id', 'validation_class', 'required_gate', 'error_code'],
+      ['rule_id', 'case_id', 'validation_class', 'error_code'],
+    ) || typeof observation.rule_id !== 'string'
+      || typeof observation.case_id !== 'string'
+      || typeof observation.validation_class !== 'string'
+      || typeof observation.error_code !== 'string'
+      || (Object.hasOwn(observation, 'required_gate') && typeof observation.required_gate !== 'string')) {
+      throw new TypeError('worker validation observation is malformed');
+    }
+    const member = `${observation.rule_id}:${observation.case_id}:${observation.validation_class}`;
+    if (validationMembers.has(member)) throw new TypeError('worker validation observations are duplicated');
+    validationMembers.add(member);
+  }
+  const adapterErrorMembers = new Set();
+  for (const error of evaluation.adapter_errors) {
+    if (!hasExactKeys(error, ['rule_id', 'case_id', 'error_code'])
+      || typeof error.rule_id !== 'string'
+      || typeof error.case_id !== 'string'
+      || typeof error.error_code !== 'string') {
+      throw new TypeError('worker adapter error is malformed');
+    }
+    const member = `${error.rule_id}:${error.case_id}`;
+    if (adapterErrorMembers.has(member)) throw new TypeError('worker adapter errors are duplicated');
+    adapterErrorMembers.add(member);
+  }
+  return evaluation.violations.length > 0 || evaluation.adapter_errors.length > 0;
+}
+
+function validateMutationResultAgreement(mutationResults, envelope) {
+  const storedResults = envelope.mutations?.results;
+  if (!Array.isArray(mutationResults)
+    || !Array.isArray(storedResults)
+    || mutationResults.length !== storedResults.length) {
+    throw new TypeError('worker mutation results are incomplete');
+  }
+  const storedById = new Map();
+  for (const stored of storedResults) {
+    if (!isPlainRecord(stored)
+      || typeof stored.mutation_id !== 'string'
+      || storedById.has(stored.mutation_id)) {
+      throw new TypeError('stored mutation results are malformed');
+    }
+    storedById.set(stored.mutation_id, stored);
+  }
+  const observedIds = new Set();
+  for (const observed of mutationResults) {
+    if (!hasExactKeys(observed, [
+      'mutation_id',
+      'state',
+      'targeted_rules',
+      'violations',
+      'counterexample',
+    ]) || typeof observed.mutation_id !== 'string'
+      || observedIds.has(observed.mutation_id)
+      || !storedById.has(observed.mutation_id)
+      || canonicalJson(observed) !== canonicalJson(storedById.get(observed.mutation_id))) {
+      throw new TypeError('worker mutation result contradicts stored evidence');
+    }
+    observedIds.add(observed.mutation_id);
+  }
+}
+
+function validateEvaluationAgreement(evaluation, envelope) {
+  const storedObservations = envelope.relations?.flatMap((relation) => relation.observations);
+  if (evaluation.adapter_id !== envelope.adapter_id
+    || !Array.isArray(storedObservations)
+    || canonicalJson(evaluation.observations) !== canonicalJson(storedObservations)
+    || canonicalJson(evaluation.violations) !== canonicalJson(envelope.violations)
+    || canonicalJson(evaluation.validation_observations)
+      !== canonicalJson(envelope.validation?.observations)
+    || canonicalJson(evaluation.adapter_errors) !== canonicalJson(envelope.adapter_errors)) {
+    throw new TypeError('worker evaluation contradicts stored evidence');
+  }
+}
+
+function contractAtRoot(root) {
+  const parsed = JSON.parse(fs.readFileSync(path.join(root, CONTRACT_PATH), 'utf8'));
+  return validateContract(parsed);
+}
+
+function validateWorkerStdout(stdout, expected, exitCode) {
+  if (typeof stdout !== 'string'
+    || !stdout.endsWith('\n')
+    || [...stdout].length > WORKER_STDOUT_MAX_CODE_POINTS
+    || stdout.split('\n').length - 1 > WORKER_STDOUT_MAX_LINES
+    || UNSAFE_STDOUT_CHARACTER_PATTERN.test(stdout.replaceAll('\n', ''))
+    || FORBIDDEN_STDOUT_CLAIM_PATTERN.test(stdout)
+    || stdout !== expected) {
+    throw new TypeError('worker stdout is unsafe or contradictory');
+  }
+  const conclusionCount = stdout.split(BOUNDED_CONCLUSION).length - 1;
+  if (conclusionCount !== (exitCode === EXIT_CODES.NO_DECLARED_VIOLATION_OBSERVED ? 1 : 0)) {
+    throw new TypeError('worker stdout conclusion is contradictory');
+  }
+}
+
+function expectedStdout(result, request) {
+  if (![0, 3, 4].includes(result.exitCode)) {
+    return `Stop condition: ${result.stopCondition}\n`;
+  }
+  const links = linkedVersions(request.root, result.contract, result.contract.fixture_domain);
+  return summary({
+    contract: result.contract,
+    productionFingerprint: result.sourceSets.production.fingerprint,
+    executionContext: DEFAULT_EXECUTION_CONTEXT,
+    evaluation: result.evaluation,
+    exitCode: result.exitCode,
+    boundedConclusion: BOUNDED_CONCLUSION,
+    provisionalLinks: links.provisional,
+    mutationResults: request.mode === 'audit' ? result.mutationResults : undefined,
+    evidencePaths: request.mode === 'audit' ? result.evidencePaths : undefined,
+  });
+}
+
+function validateWorkerResult(value, request) {
+  if (!isPlainRecord(value)
+    || !STOP_CONDITION_BY_EXIT.has(value.exitCode)
+    || value.stopCondition !== STOP_CONDITION_BY_EXIT.get(value.exitCode)
+    || value.mode !== request.mode
+    || value.timestamp !== request.timestamp
+    || value.executionContext !== DEFAULT_EXECUTION_CONTEXT
+    || value.contractFingerprint !== request.expectedContractFingerprint
+    || canonicalJson(value.sourceSets) !== canonicalJson(request.expectedSourceSets)
+    || !hasExactKeys(value, expectedWorkerKeys(request.mode, value.exitCode))) {
+    throw new TypeError('worker result schema or identity mismatch');
+  }
+  if (request.mode === 'check' && value.exitCode === EXIT_CODES.MUTATION_SURVIVED) {
+    throw new TypeError('check mode cannot report mutation survival');
+  }
+  if ([0, 3, 4, 5].includes(value.exitCode)) {
+    const expectedContract = contractAtRoot(request.root);
+    if (canonicalJson(value.contract) !== canonicalJson(expectedContract)) {
+      throw new TypeError('worker contract identity mismatch');
+    }
+    validateDriftRecord(value.drift, value.exitCode !== EXIT_CODES.CONTRACT_DRIFT);
+  }
+  if ((request.mode === 'check' && [0, 3].includes(value.exitCode))
+    || (request.mode === 'audit' && [0, 3, 4].includes(value.exitCode))) {
+    const productionFailed = validateEvaluationRecord(value.evaluation, value.contract);
+    if ((value.exitCode === EXIT_CODES.CONTRACT_VIOLATION) !== productionFailed
+      && !(request.mode === 'audit' && value.exitCode === EXIT_CODES.CONTRACT_VIOLATION)) {
+      throw new TypeError('worker exit precedence contradicts production evidence');
+    }
+    if (request.mode === 'audit') {
+      if (!Array.isArray(value.mutationResults)
+        || !isPlainRecord(value.envelope)
+        || !hasExactKeys(value.envelope, AUDIT_ENVELOPE_KEYS)
+        || value.envelope.schema_version !== 'gateproof-evidence.v1'
+        || !hasExactKeys(value.evidencePaths, ['jsonPath', 'markdownPath'])
+        || !pathIsImmediateChild(value.evidencePaths.jsonPath, request.logsDir, '.json')
+        || !pathIsImmediateChild(value.evidencePaths.markdownPath, request.reportsDir, '.md')
+        || path.resolve(value.evidencePaths.jsonPath) === path.resolve(value.evidencePaths.markdownPath)
+        || value.envelope.command_mode !== 'audit'
+        || value.envelope.timestamp !== request.timestamp
+        || value.envelope.exit_code !== value.exitCode
+        || value.envelope.stop_condition !== value.stopCondition
+        || !hasExactKeys(value.envelope.options, ['mode', 'mutation_challenge', 'execution_context'])
+        || value.envelope.options.mode !== 'audit'
+        || value.envelope.options.mutation_challenge !== true
+        || value.envelope.options.execution_context !== DEFAULT_EXECUTION_CONTEXT
+        || canonicalJson(value.envelope.contract) !== canonicalJson(value.contract)
+        || canonicalJson(value.envelope.source_sets?.production?.manifest)
+          !== canonicalJson(request.expectedSourceSets.production.files)
+        || canonicalJson(value.envelope.source_sets?.verifier?.manifest)
+          !== canonicalJson(request.expectedSourceSets.verifier.files)
+        || auditExitFromEvidence(value.envelope) !== value.exitCode) {
+        throw new TypeError('worker audit result is contradictory');
+      }
+      const expectedJsonPath = path.join(request.logsDir, `gateproof-${value.envelope.run_id}.json`);
+      const expectedMarkdownPath = path.join(request.reportsDir, `gateproof-${value.envelope.run_id}.md`);
+      if (path.resolve(value.evidencePaths.jsonPath) !== path.resolve(expectedJsonPath)
+        || path.resolve(value.evidencePaths.markdownPath) !== path.resolve(expectedMarkdownPath)) {
+        throw new TypeError('worker audit evidence paths do not match run identity');
+      }
+      verifyEvidencePair(
+        value.envelope,
+        fs.readFileSync(value.evidencePaths.jsonPath, 'utf8'),
+        fs.readFileSync(value.evidencePaths.markdownPath, 'utf8'),
+      );
+      validateEvaluationAgreement(value.evaluation, value.envelope);
+      validateMutationResultAgreement(value.mutationResults, value.envelope);
+    }
+  }
+  validateWorkerStdout(value.stdout, expectedStdout(value, request), value.exitCode);
+  return value;
+}
+
+function assertContractAndSourcesUnchanged(request) {
+  assertSourceSetsUnchanged(request.root, request.expectedSourceSets);
+  if (fileSha256(path.join(request.root, CONTRACT_PATH)) !== request.expectedContractFingerprint) {
+    throw sourceChanged();
+  }
+}
+
+function assertStagedAuditPairOnly(result, logsDir, reportsDir) {
+  const logsState = captureDirectoryState(logsDir);
+  const reportsState = captureDirectoryState(reportsDir);
+  const jsonName = path.basename(result.evidencePaths.jsonPath);
+  const markdownName = path.basename(result.evidencePaths.markdownPath);
+  if (canonicalJson(logsState.entries) !== canonicalJson([{
+    path: jsonName,
+    type: 'file',
+    sha256: fileSha256(result.evidencePaths.jsonPath),
+  }]) || canonicalJson(reportsState.entries) !== canonicalJson([{
+    path: markdownName,
+    type: 'file',
+    sha256: fileSha256(result.evidencePaths.markdownPath),
+  }])) {
+    throw new TypeError('worker wrote unexpected audit output');
+  }
+}
+
+function publishValidatedPair(result, request, outputBefore) {
+  const finalPaths = {
+    jsonPath: path.join(request.logsDir, `gateproof-${result.envelope.run_id}.json`),
+    markdownPath: path.join(request.reportsDir, `gateproof-${result.envelope.run_id}.md`),
+  };
+  const created = [];
+  try {
+    for (const directory of [request.logsDir, request.reportsDir]) {
+      if (!fs.existsSync(directory) || !fs.lstatSync(directory).isDirectory()) {
+        throw new TypeError('audit output directory is unavailable');
+      }
+    }
+    if (!pathIsImmediateChild(finalPaths.jsonPath, request.logsDir, '.json')
+      || !pathIsImmediateChild(finalPaths.markdownPath, request.reportsDir, '.md')
+      || path.resolve(finalPaths.jsonPath) === path.resolve(finalPaths.markdownPath)) {
+      throw new TypeError('audit publication path is invalid');
+    }
+    fs.copyFileSync(result.evidencePaths.jsonPath, finalPaths.jsonPath, fs.constants.COPYFILE_EXCL);
+    created.push(finalPaths.jsonPath);
+    fs.copyFileSync(result.evidencePaths.markdownPath, finalPaths.markdownPath, fs.constants.COPYFILE_EXCL);
+    created.push(finalPaths.markdownPath);
+    verifyEvidencePair(
+      result.envelope,
+      fs.readFileSync(finalPaths.jsonPath, 'utf8'),
+      fs.readFileSync(finalPaths.markdownPath, 'utf8'),
+    );
+    const outputAfter = captureOutputState(request.logsDir, request.reportsDir);
+    for (const [directory, before] of outputBefore) {
+      const after = outputAfter.get(directory);
+      if (!after || before.type !== 'directory' || after.type !== 'directory') {
+        throw new TypeError('audit output directory state is invalid');
+      }
+      const expectedNew = [finalPaths.jsonPath, finalPaths.markdownPath]
+        .filter((filePath) => path.dirname(path.resolve(filePath)) === directory)
+        .map((filePath) => path.basename(filePath));
+      const beforePaths = new Set(before.entries.map((entry) => entry.path));
+      const added = after.entries.filter((entry) => !beforePaths.has(entry.path));
+      const retained = after.entries.filter((entry) => beforePaths.has(entry.path));
+      if (canonicalJson(retained) !== canonicalJson(before.entries)
+        || canonicalJson(added.map((entry) => entry.path).sort()) !== canonicalJson(expectedNew.sort())
+        || added.some((entry) => entry.type !== 'file')) {
+        throw new TypeError('audit output publication changed unexpected paths');
+      }
+    }
+    return finalPaths;
+  } catch (error) {
+    for (const createdPath of created.reverse()) {
+      try {
+        if (fs.existsSync(createdPath) && fs.lstatSync(createdPath).isFile()) fs.unlinkSync(createdPath);
+      } catch {
+        // The parent still returns HARNESS_ERROR; cleanup failure cannot restore trust.
+      }
+    }
+    throw error;
+  }
 }
 
 function runFreshWorker(request) {
-  let child;
+  const failure = () => workerFailureResult(request);
+  let stagingRoot;
   try {
-    child = spawnSync(process.execPath, [path.join(request.root, 'scripts/gateproof/worker.mjs')], {
+    const outputBefore = captureOutputState(request.logsDir, request.reportsDir);
+    stagingRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gateproof-worker-'));
+    const stagingLogsDir = path.join(stagingRoot, 'logs');
+    const stagingReportsDir = path.join(stagingRoot, 'reports');
+    fs.mkdirSync(stagingLogsDir);
+    fs.mkdirSync(stagingReportsDir);
+    const workerRequest = {
+      ...request,
+      logsDir: stagingLogsDir,
+      reportsDir: stagingReportsDir,
+    };
+    const child = spawnSync(process.execPath, [path.join(request.root, 'scripts/gateproof/worker.mjs')], {
       cwd: request.root,
-      input: JSON.stringify(request),
+      input: JSON.stringify(workerRequest),
       encoding: 'utf8',
       maxBuffer: WORKER_MAX_BUFFER,
     });
-  } catch (error) {
-    return contextualize(stopped(EXIT_CODES.HARNESS_ERROR, { error }), DEFAULT_EXECUTION_CONTEXT);
+    assertContractAndSourcesUnchanged(request);
+    if (!outputStateMatches(outputBefore, captureOutputState(request.logsDir, request.reportsDir))
+      || child.error
+      || child.signal
+      || child.status !== 0
+      || child.stderr !== '') {
+      return failure();
+    }
+    let response;
+    try {
+      response = JSON.parse(child.stdout);
+    } catch {
+      return failure();
+    }
+    if (!hasExactKeys(response, ['protocolVersion', 'result'])
+      || response.protocolVersion !== WORKER_PROTOCOL_VERSION) {
+      return failure();
+    }
+    let result;
+    try {
+      result = validateWorkerResult(response.result, workerRequest);
+      const writesPair = request.mode === 'audit' && [0, 3, 4].includes(result.exitCode);
+      if (writesPair) assertStagedAuditPairOnly(result, stagingLogsDir, stagingReportsDir);
+      else if (!stagedOutputIsEmpty(stagingLogsDir, stagingReportsDir)) throw new TypeError('worker wrote unexpected evidence');
+      if (!writesPair) return result;
+      const finalPaths = publishValidatedPair(result, request, outputBefore);
+      const published = { ...result, evidencePaths: finalPaths };
+      published.stdout = expectedStdout(published, { ...request, logsDir: request.logsDir, reportsDir: request.reportsDir });
+      validateWorkerStdout(published.stdout, published.stdout, published.exitCode);
+      return published;
+    } catch {
+      return failure();
+    }
+  } catch {
+    return failure();
+  } finally {
+    if (stagingRoot && fs.existsSync(stagingRoot)) {
+      fs.rmSync(stagingRoot, { recursive: true, force: true });
+    }
   }
-  if (child.error || child.signal || child.status !== 0 || child.stderr !== '') {
-    return contextualize(stopped(EXIT_CODES.HARNESS_ERROR, { error: child.error }), DEFAULT_EXECUTION_CONTEXT);
-  }
-  let response;
-  try {
-    response = JSON.parse(child.stdout);
-  } catch (error) {
-    return contextualize(stopped(EXIT_CODES.HARNESS_ERROR, { error }), DEFAULT_EXECUTION_CONTEXT);
-  }
-  if (response?.protocolVersion !== WORKER_PROTOCOL_VERSION || !validWorkerResult(response.result)) {
-    return contextualize(stopped(EXIT_CODES.HARNESS_ERROR), DEFAULT_EXECUTION_CONTEXT);
-  }
-  return contextualize(response.result, DEFAULT_EXECUTION_CONTEXT);
 }
 
 /** Internal worker entry: execute directly so the worker never recursively spawns. */
 export async function runGateProofWorkerRequest(request) {
-  const valid = request !== null
-    && typeof request === 'object'
-    && !Array.isArray(request)
+  const valid = hasExactKeys(request, [
+    'protocolVersion',
+    'mode',
+    'root',
+    'logsDir',
+    'reportsDir',
+    'timestamp',
+    'expectedContractFingerprint',
+    'expectedSourceSets',
+  ])
     && request.protocolVersion === WORKER_PROTOCOL_VERSION
+    && isValidMode(request.mode)
+    && typeof request.root === 'string'
+    && typeof request.logsDir === 'string'
+    && typeof request.reportsDir === 'string'
     && typeof request.timestamp === 'string'
+    && typeof request.expectedContractFingerprint === 'string'
     && request.expectedSourceSets !== null
     && typeof request.expectedSourceSets === 'object';
-  if (!valid) return contextualize(stopped(EXIT_CODES.HARNESS_ERROR), DEFAULT_EXECUTION_CONTEXT);
+  if (!valid) return workerFailureResult(request ?? {});
   const result = await runGateProofInProcess({
     mode: request.mode,
     root: request.root,
@@ -565,7 +1174,7 @@ export async function runGateProofWorkerRequest(request) {
     executionContext: DEFAULT_EXECUTION_CONTEXT,
     expectedSourceSets: request.expectedSourceSets,
   });
-  return contextualize(result, DEFAULT_EXECUTION_CONTEXT);
+  return normalizeWorkerResult(result, request);
 }
 
 /**
@@ -599,12 +1208,19 @@ export async function runGateProof(options = {}) {
   const reportsDir = options.reportsDir === undefined
     ? path.join(root, 'reports/generated')
     : options.reportsDir;
+  if (typeof logsDir !== 'string' || !logsDir.trim()
+    || typeof reportsDir !== 'string' || !reportsDir.trim()) {
+    return contextualize(stopped(EXIT_CODES.INVALID_INPUT), DEFAULT_EXECUTION_CONTEXT);
+  }
   let expectedSourceSets;
+  let expectedContractFingerprint;
   let timestamp;
   try {
     assertRootCliMatches(root);
     expectedSourceSets = captureSourceSets(root);
+    expectedContractFingerprint = fileSha256(path.join(root, CONTRACT_PATH));
     timestamp = invokeWithSourceCheck(root, expectedSourceSets, () => timestampFrom(now));
+    if (fileSha256(path.join(root, CONTRACT_PATH)) !== expectedContractFingerprint) throw sourceChanged();
   } catch (error) {
     const exitCode = error?.code === 'SOURCE_SNAPSHOT_CHANGED'
       ? EXIT_CODES.HARNESS_ERROR
@@ -621,6 +1237,7 @@ export async function runGateProof(options = {}) {
     logsDir,
     reportsDir,
     timestamp,
+    expectedContractFingerprint,
     expectedSourceSets,
   });
 }
