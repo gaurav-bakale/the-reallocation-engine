@@ -12,6 +12,11 @@ const { RoleValidationError, scoreRoles } = scoreCore;
 const rolesPath = path.resolve('data/examples/ch11-roles.json');
 const roles = JSON.parse(fs.readFileSync(rolesPath, 'utf8'));
 
+test('production publishes the v1.1 snapshot field that governs soft-timeline classification', () => {
+  assert.equal(scoreCore.CONTRACT_VERSION, '1.1.0');
+  assert.equal(scoreCore.CONFIG.soft_timeline_threshold, 0.6);
+});
+
 function expectInvalidInput(action, issues) {
   assert.throws(action, (error) => {
     assert.ok(error instanceof RoleValidationError);

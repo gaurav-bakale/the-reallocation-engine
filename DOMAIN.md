@@ -48,7 +48,7 @@ python3 scripts/ats/analyze-patterns.py               # KNOWN BUG: see below
 
 Core recipes (the operating surface): `_shared.md`, `scan.md`, `pipeline.md`, `oferta.md`, `tracker.md`, `pdf.md`, `patterns.md`, `update.md`. All are currently **DRAFT** — open typed TODOs, references to the unbuilt generic layout. The remaining recipe files (person-named case studies and monitor concepts) are drafts pending TODO closure and, for person-named files, privacy review before anything ships.
 
-## Known gaps and defects (honest list, updated 2026-06-13)
+## Known gaps and defects (honest list, updated 2026-08-16)
 
 1. ~~BLS extract reads `Recipes.txt`…~~ **RESOLVED** — reads `Skills.txt` (verified 2026-06-13).
 2. ~~`analyze-patterns` / README reference `modes/RUN_LOG.md`…~~ **RESOLVED** — both use `logs/RUN_LOG.md` (verified 2026-06-13).
@@ -58,7 +58,7 @@ Core recipes (the operating surface): `_shared.md`, `scan.md`, `pipeline.md`, `o
 6. ~~Person-named recipes embed student names/IDs…~~ **RESOLVED (2026-06-13)** — 14 case studies anonymized to `case-*.md`; names + Canvas submission-IDs scrubbed in working tree **and** purged from git history (`git filter-repo`). Re-attach anonymized sources before they ship.
 7. ~~Book manuscript says "skill"; repository says "recipe".~~ **RESOLVED (2026-06-14)** — agentic "skill" → "recipe" across the manuscript (chs 3, 4, 14, 15, 16, 98 + `outline.md`); O*NET / résumé "skills" left as job competencies. Ch.14 retitled "Recipes: Operating the Engine" (filename slug kept). **Still open:** all per-chapter derivative artifacts regenerated — `exercises/` re-extracted from the corrected chapters; `key-terms/` carries the Recipe term entry; the 9 study-aid files title-synced. (Any agentic "skill" left in `docs/` prose is the only remaining spot.)
 8. ~~Only 7 of 42 recipes carry lifecycle frontmatter; declared `todos_open` undercounts body `[TODO` markers.~~ **RESOLVED (2026-06-13)** — all 42 recipes now carry `status`/`todos_open`/`last_gate`/`attestation`/`recipe_version`; `todos_open` reconciled to the true body count (declared 518 = body 518; run `npm run doctor`).
-9. **GateProof implementation exists; human adequacy remains open (2026-08-16).** `npm run gateproof` checks the production scorer against the versioned hard-gate contract without writing repository artifacts. `npm run gateproof:audit` adds the declared mutation challenge and can publish paired JSON/Markdown evidence. The recipe and operator card remain `DRAFT`; an honest stored run and named-human review are still required before lifecycle promotion.
+9. **GateProof v1.1 implementation exists; fresh audit and human adequacy remain open (2026-08-16).** `npm run gateproof` checks the production scorer against the versioned hard-gate contract without writing repository artifacts. `npm run gateproof:audit` adds the declared mutation challenge and can publish paired JSON/Markdown evidence. The first stored v1.0.0 audit pair (`logs/gateproof-20260816T140047.886Z-c7ce21c1-59aff9d5-6c28aad4.json` and `reports/generated/gateproof-20260816T140047.886Z-c7ce21c1-59aff9d5-6c28aad4.md`) remains immutable historical evidence. Because verifier sources and the v1.1.0 snapshot domain changed afterward, a fresh committed prediction, fresh stored audit, and named-human review are required before lifecycle promotion. The recipe and operator card remain `DRAFT` with null `last_gate` and `attestation`.
 
 ## Privacy
 

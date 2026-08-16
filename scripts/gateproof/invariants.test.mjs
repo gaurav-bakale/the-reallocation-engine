@@ -49,11 +49,15 @@ function independentlyScore(role) {
   const gateProduct = gates.reduce((product, gate) => product * gate.multiplier, 1);
   const composite = Number((voteSum * gateProduct).toFixed(4));
   const closed = gates.some((gate) => gate.multiplier <= contract.implementation_snapshot.gate_zero);
-  const machineRecommendation = closed
+  const thresholdRecommendation = closed
     ? 'Skip'
     : composite >= contract.implementation_snapshot.apply_threshold
       ? 'Apply'
       : composite >= contract.implementation_snapshot.consider_floor ? 'Consider' : 'Skip';
+  const machineRecommendation = thresholdRecommendation === 'Apply'
+    && role.timeline.factor < contract.implementation_snapshot.soft_timeline_threshold
+    ? 'Consider'
+    : thresholdRecommendation;
   const override = role.override ? structuredClone(role.override) : null;
   return {
     role_id: role.role_id,
@@ -133,6 +137,16 @@ test('case generation and its definition fingerprint are stable', () => {
     { boundary_id: 'apply-threshold', composite: 0.3 },
   ]);
   assert.deepEqual(first.definition.boundary_allocation_order, ['fit', 'role_quality', 'sponsorship']);
+  assert.deepEqual(first.definition.snapshot_classification_order, [
+    'SNAPSHOT:consider-floor:below',
+    'SNAPSHOT:consider-floor:at',
+    'SNAPSHOT:consider-floor:above',
+    'SNAPSHOT:apply-threshold:below',
+    'SNAPSHOT:apply-threshold:at',
+    'SNAPSHOT:apply-threshold:above',
+    'SNAPSHOT:soft-timeline:above-apply-threshold',
+  ]);
+  assert.equal(first.snapshot_classification.length, 7);
   for (const { boundary_id: boundaryId, composite } of first.definition.recommendation_boundaries) {
     const role = first.base.find((candidate) => candidate.role_id === `boundary-${boundaryId}`);
     assert.ok(role, `missing ${boundaryId} witness`);
@@ -142,6 +156,97 @@ test('case generation and its definition fingerprint are stable', () => {
   }
   assert.deepEqual([...first.base].map((role) => role.role_id), [...first.base].map((role) => role.role_id).sort());
   assert.deepEqual([...first.pairs].map((pair) => pair.relation_id), [...first.pairs].map((pair) => pair.relation_id).sort());
+});
+
+test('G3 covers every ordered higher-to-lower pair for both representative gates', () => {
+  const pairs = generateCases(contract).pairs.filter((pair) => pair.relation_id === 'G3');
+  const expected = [];
+  for (const gate of ['liveness', 'timeline']) {
+    for (const higher of [0, 0.05, 0.5, 1]) {
+      for (const lower of [0, 0.05, 0.5, 1]) {
+        if (higher > lower) expected.push(`G3:${gate}-lowered:${higher}-to-${lower}`);
+      }
+    }
+  }
+  assert.deepEqual(pairs.map((pair) => pair.pair_id).sort(), expected.sort());
+});
+
+test('G3 catches an interior reversal between representative gate levels', () => {
+  const interiorReversalAdapter = mutateIndependent('interior-gate-reversal', (output, roles) => {
+    output.roles.forEach((scored, index) => {
+      if (roles[index].liveness.factor === 0.05) scored.composite = 0.19;
+      if (roles[index].liveness.factor === 0.5) scored.composite = 0.10;
+    });
+    return output;
+  });
+  const evaluation = evaluateAdapter({ contract, cases: generateCases(contract), adapter: interiorReversalAdapter });
+
+  assert.ok(evaluation.violations.some((item) => (
+    item.rule_id === 'G3' && item.case_id === 'G3:liveness-lowered:0.5-to-0.05'
+  )));
+});
+
+test('G4 covers every distinct representative valid gate swap and remains numeric-only', () => {
+  const pairs = generateCases(contract).pairs.filter((pair) => pair.relation_id === 'G4');
+  assert.deepEqual(pairs.map((pair) => pair.pair_id).sort(), [
+    'G4:gate-swap:0-0.05',
+    'G4:gate-swap:0-0.5',
+    'G4:gate-swap:0-1',
+    'G4:gate-swap:0.05-0.5',
+    'G4:gate-swap:0.05-1',
+    'G4:gate-swap:0.5-1',
+  ]);
+});
+
+test('G6 covers every ordered allowed source-label transition for every factor', () => {
+  const pairs = generateCases(contract).pairs.filter((pair) => pair.relation_id === 'G6');
+  const expected = [];
+  for (const factor of ['sponsorship', 'fit', 'role_quality', 'liveness', 'timeline']) {
+    for (const from of contract.allowed_sources) {
+      for (const to of contract.allowed_sources) {
+        if (from !== to) expected.push(`G6:${factor}-source:${from}-to-${to}`);
+      }
+    }
+  }
+  assert.equal(new Set(pairs.map((pair) => pair.pair_id)).size, 30);
+  assert.deepEqual(pairs.map((pair) => pair.pair_id).sort(), expected.sort());
+});
+
+test('snapshot classifier independently rejects exact Apply-threshold misclassification', () => {
+  const wrongThresholdAdapter = mutateIndependent('wrong-apply-threshold', (output, roles) => {
+    output.roles.forEach((scored, index) => {
+      if (roles[index].role_id === 'snapshot-apply-threshold-at') {
+        scored.machine_recommendation = 'Consider';
+        scored.recommendation = 'Consider';
+      }
+    });
+    return output;
+  });
+  const evaluation = evaluateAdapter({ contract, cases: generateCases(contract), adapter: wrongThresholdAdapter });
+
+  assert.deepEqual(evaluation.snapshot_classification.violated.members, ['SNAPSHOT:apply-threshold:at']);
+  assert.equal(evaluation.snapshot_classification.violated.numerator, 1);
+  assert.equal(evaluation.snapshot_classification.violated.denominator, 7);
+});
+
+test('production satisfies all declared implementation-snapshot classifications including soft timeline', () => {
+  const evaluation = evaluateAdapter({ contract, cases: generateCases(contract), adapter: productionAdapter });
+
+  assert.equal(evaluation.snapshot_classification.observations.length, 7);
+  assert.deepEqual(evaluation.snapshot_classification.held, {
+    numerator: 7,
+    denominator: 7,
+    members: [
+      'SNAPSHOT:consider-floor:below',
+      'SNAPSHOT:consider-floor:at',
+      'SNAPSHOT:consider-floor:above',
+      'SNAPSHOT:apply-threshold:below',
+      'SNAPSHOT:apply-threshold:at',
+      'SNAPSHOT:apply-threshold:above',
+      'SNAPSHOT:soft-timeline:above-apply-threshold',
+    ],
+  });
+  assert.deepEqual(evaluation.snapshot_classification.violated, { numerator: 0, denominator: 7, members: [] });
 });
 
 test('boundary allocation and fingerprints do not depend on contract weight insertion order', () => {

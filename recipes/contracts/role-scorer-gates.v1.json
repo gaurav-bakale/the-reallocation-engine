@@ -1,6 +1,6 @@
 {
   "contract_id": "role-scorer-hard-gates",
-  "contract_version": "1.0.0",
+  "contract_version": "1.1.0",
   "fixture_domain": "gateproof-v1",
   "allowed_sources": [
     "record",
@@ -76,8 +76,17 @@
       "relation": "deterministic-decision-content"
     }
   ],
+  "mutation_registry": [
+    { "id": "gate-as-vote", "targeted_rules": ["G1"] },
+    { "id": "liveness-ignored", "targeted_rules": ["G1"] },
+    { "id": "timeline-ignored", "targeted_rules": ["G1"] },
+    { "id": "missing-is-healthy", "targeted_rules": ["G8"] },
+    { "id": "invalid-value-clamped", "targeted_rules": ["G8"] },
+    { "id": "override-rewrites-machine", "targeted_rules": ["G7"] },
+    { "id": "provenance-dropped", "targeted_rules": ["G6"] }
+  ],
   "implementation_snapshot": {
-    "contract_version": "1.0.0",
+    "contract_version": "1.1.0",
     "weights": {
       "sponsorship": 0.35,
       "fit": 0.3,
@@ -86,10 +95,12 @@
     "apply_threshold": 0.3,
     "consider_floor": 0.2,
     "gate_zero": 0.05,
+    "soft_timeline_threshold": 0.6,
     "unsettled": [
       "weights.role_quality",
       "consider_floor",
-      "gate_zero"
+      "gate_zero",
+      "soft_timeline_threshold"
     ]
   },
   "linked_artifacts": {

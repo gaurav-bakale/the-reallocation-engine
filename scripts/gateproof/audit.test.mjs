@@ -54,6 +54,13 @@ const FIXED_BASE_METADATA = {
   'generated-beta': { fixture_class: 'generated', value_class: 'interior' },
 };
 const FIXED_PAIRS = FIXED_TRANSFORMATIONS.map(fixedPair);
+const FIXED_SNAPSHOT_CLASSIFICATION = [{
+  snapshot_id: 'SNAPSHOT:consider-floor:at',
+  snapshot_field: 'consider_floor',
+  position: 'at',
+  target_composite: 0.2,
+  role: { role_id: 'snapshot-consider-floor-at' },
+}];
 const FIXED_CLASSIFICATION_FINGERPRINT = sha256({
   base: FIXED_BASE.map((role) => ({ role_id: role.role_id, ...FIXED_BASE_METADATA[role.role_id] })),
   pairs: FIXED_PAIRS.map((pair) => ({
@@ -66,6 +73,14 @@ const FIXED_DEFINITION = {
   fixture_domain: contract.fixture_domain,
   transformation_order: FIXED_TRANSFORMATIONS,
   counterexample_classification_fingerprint: FIXED_CLASSIFICATION_FINGERPRINT,
+  snapshot_classification_order: ['SNAPSHOT:consider-floor:at'],
+  snapshot_classification_cases: [{
+    snapshot_id: 'SNAPSHOT:consider-floor:at',
+    snapshot_field: 'consider_floor',
+    position: 'at',
+    target_composite: 0.2,
+    role_id: 'snapshot-consider-floor-at',
+  }],
 };
 const FIXED_DEFINITION_FINGERPRINT = sha256(FIXED_DEFINITION);
 
@@ -144,6 +159,7 @@ function fixedContext(overrides = {}) {
       base: structuredClone(FIXED_BASE),
       base_metadata: structuredClone(FIXED_BASE_METADATA),
       pairs: structuredClone(FIXED_PAIRS),
+      snapshot_classification: structuredClone(FIXED_SNAPSHOT_CLASSIFICATION),
     },
     evaluation: {
       adapter_id: 'production-role-scorer',
@@ -170,6 +186,20 @@ function fixedContext(overrides = {}) {
         },
       ],
       adapter_errors: [],
+      snapshot_classification: {
+        observations: [{
+          snapshot_id: 'SNAPSHOT:consider-floor:at',
+          snapshot_field: 'consider_floor',
+          position: 'at',
+          expected_composite: 0.2,
+          observed_composite: 0.2,
+          expected_machine_recommendation: 'Consider',
+          observed_machine_recommendation: 'Consider',
+          status: 'held',
+        }],
+        held: { numerator: 1, denominator: 1, members: ['SNAPSHOT:consider-floor:at'] },
+        violated: { numerator: 0, denominator: 1, members: [] },
+      },
     },
     mutation_results: DECLARED_MUTATIONS.map(([mutationId, targetedRule]) => killedMutation(mutationId, targetedRule)),
     environment: { node_version: 'v24.0.0', platform: 'darwin', arch: 'arm64' },
@@ -256,6 +286,65 @@ test('JSON and Markdown share run identity, fingerprints, and the exact bounded 
   assert.equal(envelope.conclusion, BOUNDED_CONCLUSION);
   assert.match(markdown, new RegExp(BOUNDED_CONCLUSION.replaceAll('.', '\\.')));
   assert.doesNotMatch(markdown, /universally correct|universally safe|legally valid|fully verified|adequate|inadequate/i);
+});
+
+test('evidence and Markdown carry independent implementation-snapshot classification coverage', () => {
+  const envelope = buildEvidence(actualPipelineContext());
+  const markdown = renderAssuranceCase(envelope);
+
+  assert.equal(envelope.snapshot_classification.evidence_level, 'implementation-snapshot');
+  assert.deepEqual(envelope.snapshot_classification.held, {
+    numerator: 7,
+    denominator: 7,
+    members: [
+      'SNAPSHOT:consider-floor:below',
+      'SNAPSHOT:consider-floor:at',
+      'SNAPSHOT:consider-floor:above',
+      'SNAPSHOT:apply-threshold:below',
+      'SNAPSHOT:apply-threshold:at',
+      'SNAPSHOT:apply-threshold:above',
+      'SNAPSHOT:soft-timeline:above-apply-threshold',
+    ],
+  });
+  assert.match(markdown, /Implementation-snapshot classification/);
+  assert.match(markdown, /7\/7 held/);
+  assert.match(markdown, /unsettled snapshot/i);
+});
+
+test('snapshot-classification violation suppresses the clean outcome and survives pair verification', () => {
+  const context = actualPipelineContext();
+  const observation = context.evaluation.snapshot_classification.observations
+    .find((item) => item.snapshot_id === 'SNAPSHOT:apply-threshold:at');
+  observation.status = 'violated';
+  observation.observed_machine_recommendation = 'Consider';
+  context.evaluation.snapshot_classification.held = {
+    numerator: 6,
+    denominator: 7,
+    members: context.evaluation.snapshot_classification.held.members
+      .filter((item) => item !== observation.snapshot_id),
+  };
+  context.evaluation.snapshot_classification.violated = {
+    numerator: 1,
+    denominator: 7,
+    members: [observation.snapshot_id],
+  };
+  context.exit_code = 3;
+  context.stop_condition = 'CONTRACT_VIOLATION';
+
+  const envelope = buildEvidence(context);
+  assert.equal(envelope.outcome.status, 'failed');
+  assert.ok(envelope.outcome.failure_reasons.includes('SNAPSHOT_CLASSIFICATION_VIOLATIONS'));
+  assert.equal(envelope.conclusion, null);
+  assert.match(renderAssuranceCase(envelope), /SNAPSHOT:apply-threshold:at/);
+});
+
+test('audit mutation denominator and targets come from the contract registry', () => {
+  const envelope = buildEvidence(fixedContext());
+  assert.deepEqual(
+    envelope.mutations.declared_coverage.members,
+    contract.mutation_registry.map((item) => item.id).sort(),
+  );
+  assert.equal(envelope.mutations.declared_coverage.denominator, 7);
 });
 
 test('every reported relation and mutation count names its stored denominator members', () => {
@@ -385,7 +474,7 @@ test('human report exposes the stored snapshot, case domain, validation response
 
   assert.match(markdown, /## Implementation snapshot/);
   assert.match(markdown, /Apply threshold: `0\.3`/);
-  assert.match(markdown, /Unsettled fields: weights\.role_quality, consider_floor, gate_zero/);
+  assert.match(markdown, /Unsettled fields: weights\.role_quality, consider_floor, gate_zero, soft_timeline_threshold/);
   assert.match(markdown, /Base roles recorded: 2 \(named-alpha, generated-beta\)/);
   assert.match(markdown, /Relation pairs recorded: 8 \(G1:witness, G2:witness/);
   assert.match(markdown, /above-one[^\n]*1[^\n]*G8:liveness:above-one[^\n]*INVALID_INPUT/);
@@ -1026,6 +1115,7 @@ test('clean and failed reports have one exact expected heading sequence and conc
   ];
   const tail = [
     '## Relation observations',
+    '## Implementation-snapshot classification',
     '## Validation observations',
     '### Validation reconciliation failures',
     '## Trace reconciliation',

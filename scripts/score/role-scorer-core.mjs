@@ -1,6 +1,6 @@
 // role-scorer-core.mjs — importable decision core for the Chapter 11 scorer.
 
-export const CONTRACT_VERSION = '1.0.0';
+export const CONTRACT_VERSION = '1.1.0';
 
 // CONFIG — every weight/threshold carries its provenance. Defaults reproduce
 // Ch.11's worked example exactly. Items marked [VERIFY] are NOT pinned by the
@@ -14,6 +14,7 @@ export const CONFIG = Object.freeze({
   apply_threshold: 0.30, // [Ch.11] decision threshold "near 0.3".
   consider_floor: 0.20,  // [VERIFY] lower edge of the Consider band; placeholder.
   gate_zero: 0.05,       // a gate at/below this is treated as closed → Skip (gated).
+  soft_timeline_threshold: 0.6, // [VERIFY] below this, an otherwise-Apply role is Consider.
   soft_sponsorship_tiers: Object.freeze(['likely', 'possible', 'unknown']),
 });
 
@@ -173,7 +174,7 @@ export function scoreRole(role, weights, needsSponsor) {
   } else if (composite >= CONFIG.apply_threshold) {
     const tier = (role.sponsorship?.tier || '').toLowerCase();
     const softSponsor = needsSponsor && tier && CONFIG.soft_sponsorship_tiers.includes(tier);
-    const softTimeline = timeline < 0.6;
+    const softTimeline = timeline < CONFIG.soft_timeline_threshold;
     if (softSponsor || softTimeline) {
       rec = 'Consider';
       reason = `above threshold (${fmt(composite)}) but one soft spot: ${softSponsor ? `sponsorship tier "${role.sponsorship.tier}"` : `timeline ${fmt(timeline)}`}`;

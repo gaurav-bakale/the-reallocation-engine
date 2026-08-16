@@ -168,14 +168,45 @@ test('--check exits 0, reports bounded relation evidence, and leaves the complet
 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.signal, null);
-    assert.match(result.stdout, /Contract version: 1\.0\.0/);
+    assert.match(result.stdout, /Contract version: 1\.1\.0/);
     assert.match(result.stdout, /Production fingerprint: [a-f0-9]{12}/);
     for (let rule = 1; rule <= 10; rule += 1) assert.match(result.stdout, new RegExp(`G${rule}: \\d+ observations`));
+    assert.match(result.stdout, /Snapshot classification: 7 observations \(0 violated\)/);
     assert.match(result.stdout, /No declared contract violation was observed over this recorded run domain\./);
-    assertBoundedStdout(result.stdout, 16);
+    assertBoundedStdout(result.stdout, 17);
     assert.deepEqual(repositoryTreeManifest(root), before);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('exact Apply-threshold misclassification exits 3 through the separate snapshot domain', async () => {
+  const output = makeOutputDirs();
+  const wrongThresholdAdapter = ({ roles, profile }) => ({
+    roles: scoreRoles(roles, profile).map((scored) => (
+      scored.role_id === 'snapshot-apply-threshold-at'
+        ? { ...scored, machine_recommendation: 'Consider', recommendation: 'Consider' }
+        : scored
+    )),
+  });
+  wrongThresholdAdapter.adapter_id = 'test-wrong-apply-threshold';
+  try {
+    const result = await runGateProof({
+      mode: 'check',
+      root: REPOSITORY_ROOT,
+      logsDir: output.logsDir,
+      reportsDir: output.reportsDir,
+      now: FIXED_NOW,
+      adapter: wrongThresholdAdapter,
+    });
+
+    assert.equal(result.exitCode, 3);
+    assert.equal(result.stopCondition, 'CONTRACT_VIOLATION');
+    assert.deepEqual(result.evaluation.snapshot_classification.violated.members, ['SNAPSHOT:apply-threshold:at']);
+    assert.match(result.stdout, /Snapshot classification: 7 observations \(1 violated\)/);
+    assert.doesNotMatch(result.stdout, /No declared contract violation/);
+  } finally {
+    fs.rmSync(output.root, { recursive: true, force: true });
   }
 });
 
@@ -286,6 +317,9 @@ test('parent rejects incomplete, unknown, contradictory, or unsafe check worker 
     ['contract changed after evaluation', "fs.appendFileSync(request.root + '/recipes/contracts/role-scorer-gates.v1.json', ' ');"],
     ['exit/stop contradiction', "result.stopCondition = 'HARNESS_ERROR';"],
     ['evaluation contradiction', "result.evaluation.observations[0].status = 'violated';"],
+    ['snapshot summary contradiction', "result.evaluation.snapshot_classification.observations[0].status = 'violated';"],
+    ['missing snapshot member with self-consistent summary', "result.evaluation.snapshot_classification.observations.pop(); result.evaluation.snapshot_classification.held.members.pop(); result.evaluation.snapshot_classification.held.numerator = 6; result.evaluation.snapshot_classification.held.denominator = 6; result.evaluation.snapshot_classification.violated.denominator = 6; result.stdout = result.stdout.replace('Snapshot classification: 7 observations', 'Snapshot classification: 6 observations');"],
+    ['unknown snapshot member with self-consistent summary', "result.evaluation.snapshot_classification.observations[0].snapshot_id = 'SNAPSHOT:unknown'; result.evaluation.snapshot_classification.held.members[0] = 'SNAPSHOT:unknown';"],
     ['unknown nested evaluation key', 'result.evaluation.observations[0].unapproved = true;'],
     ['extra conclusion', "result.stdout += 'The scorer is safe.\\n';"],
     ['check evidence path', "result.evidencePaths = { jsonPath: request.logsDir + '/forged.json' };"],
@@ -361,6 +395,7 @@ test('parent rejects escaped, duplicate, missing, or corrupt audit evidence resu
       "result.mutationResults[0].state = 'survived'; result.stdout = result.stdout.replace('gate-as-vote: killed', 'gate-as-vote: survived');",
     ],
     ['evaluation contradicts evidence', "result.evaluation.observations[0].case_id += '-forged';"],
+    ['snapshot evaluation contradicts evidence', "result.evaluation.snapshot_classification.observations.find((item) => item.snapshot_id === 'SNAPSHOT:apply-threshold:at').observed_machine_recommendation = 'Consider';"],
     [
       'unknown stored envelope key',
       "result.envelope.unapproved = true; fs.writeFileSync(result.evidencePaths.jsonPath, JSON.stringify(result.envelope, null, 2) + '\\n');",
@@ -585,7 +620,7 @@ test('a linked recipe version mismatch exits 5 before evaluation', async () => {
     const recipePath = path.join(root, 'recipes/gateproof.md');
     fs.writeFileSync(
       recipePath,
-      fs.readFileSync(recipePath, 'utf8').replace('contract_version: 1.0.0', 'contract_version: 9.0.0'),
+      fs.readFileSync(recipePath, 'utf8').replace('contract_version: 1.1.0', 'contract_version: 9.0.0'),
     );
     const result = await runGateProof({ mode: 'check', root, now: FIXED_NOW });
     assert.equal(result.exitCode, 5);
@@ -612,21 +647,21 @@ const INVALID_LINKED_ARTIFACTS = [
     rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n\n#'));
   }],
   ['missing contract version', 'recipes/gateproof.md', (artifactPath) => {
-    rewriteLinkedArtifact(artifactPath, (source) => source.replace('contract_version: 1.0.0\n', ''));
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('contract_version: 1.1.0\n', ''));
   }],
   ['blank contract version', 'recipes/gateproof.md', (artifactPath) => {
-    rewriteLinkedArtifact(artifactPath, (source) => source.replace('contract_version: 1.0.0', 'contract_version:'));
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('contract_version: 1.1.0', 'contract_version:'));
   }],
   ['duplicate contract version', 'recipes/gateproof.md', (artifactPath) => {
     rewriteLinkedArtifact(artifactPath, (source) => source.replace(
-      'contract_version: 1.0.0',
-      'contract_version: 1.0.0\ncontract_version: 9.0.0',
+      'contract_version: 1.1.0',
+      'contract_version: 1.1.0\ncontract_version: 9.0.0',
     ));
   }],
   ['body-only contract version', 'recipes/gateproof.md', (artifactPath) => {
     rewriteLinkedArtifact(artifactPath, (source) => source
-      .replace('contract_version: 1.0.0\n', '')
-      .replace('\n---\n\n#', '\n---\n\ncontract_version: 1.0.0\n\n#'));
+      .replace('contract_version: 1.1.0\n', '')
+      .replace('\n---\n\n#', '\n---\n\ncontract_version: 1.1.0\n\n#'));
   }],
   ['malformed frontmatter', 'recipes/gateproof.md', (artifactPath) => {
     rewriteLinkedArtifact(artifactPath, (source) => source.replace('status: DRAFT', 'status DRAFT'));
@@ -761,10 +796,10 @@ const INVALID_LINKED_ARTIFACTS = [
     rewriteLinkedArtifact(artifactPath, (source) => source.replace('recipe_version: 0.1.0', 'recipe_version: 01.1.0'));
   }],
   ['invalid contract semver', 'recipes/gateproof.md', (artifactPath) => {
-    rewriteLinkedArtifact(artifactPath, (source) => source.replace('contract_version: 1.0.0', 'contract_version: latest'));
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('contract_version: 1.1.0', 'contract_version: latest'));
   }],
   ['version mismatch', 'recipes/gateproof.md', (artifactPath) => {
-    rewriteLinkedArtifact(artifactPath, (source) => source.replace('contract_version: 1.0.0', 'contract_version: 9.0.0'));
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('contract_version: 1.1.0', 'contract_version: 9.0.0'));
   }],
 ];
 

@@ -531,6 +531,75 @@ function evaluateG10(adapter, baseCases, observations, violations) {
   });
 }
 
+function expectedSnapshotRecommendation(contract, item, independentComposite) {
+  const snapshot = contract.implementation_snapshot;
+  if (item.snapshot_field === 'consider_floor') {
+    const validPosition = item.position === 'below'
+      ? independentComposite < snapshot.consider_floor
+      : item.position === 'at'
+        ? independentComposite === snapshot.consider_floor
+        : item.position === 'above'
+          && independentComposite > snapshot.consider_floor
+          && independentComposite < snapshot.apply_threshold;
+    return { valid_position: validPosition, recommendation: item.position === 'below' ? 'Skip' : 'Consider' };
+  }
+  if (item.snapshot_field === 'apply_threshold') {
+    const validPosition = item.position === 'below'
+      ? independentComposite < snapshot.apply_threshold && independentComposite >= snapshot.consider_floor
+      : item.position === 'at'
+        ? independentComposite === snapshot.apply_threshold
+        : item.position === 'above' && independentComposite > snapshot.apply_threshold;
+    return { valid_position: validPosition, recommendation: item.position === 'below' ? 'Consider' : 'Apply' };
+  }
+  if (item.snapshot_field === 'soft_timeline_threshold') {
+    const validPosition = item.position === 'above-apply-threshold'
+      && independentComposite > snapshot.apply_threshold
+      && item.role.timeline.factor > snapshot.gate_zero
+      && item.role.timeline.factor < snapshot.soft_timeline_threshold;
+    return { valid_position: validPosition, recommendation: 'Consider' };
+  }
+  return { valid_position: false, recommendation: null };
+}
+
+function independentSnapshotComposite(contract, role) {
+  const voteSum = Object.entries(contract.implementation_snapshot.weights)
+    .reduce((sum, [factor, weight]) => sum + role[factor].p * weight, 0);
+  const gateProduct = Object.keys(contract.required_gates)
+    .reduce((product, factor) => product * role[factor].factor, 1);
+  return Number((voteSum * gateProduct).toFixed(4));
+}
+
+function evaluateSnapshotClassification(contract, adapter, cases) {
+  const observations = [];
+  for (const item of cases) {
+    const result = singleRoleResult(adapter, item.role);
+    const expectedComposite = independentSnapshotComposite(contract, item.role);
+    const expected = expectedSnapshotRecommendation(contract, item, expectedComposite);
+    const held = result.error_code === null
+      && expected.valid_position
+      && approximatelyEqual(expectedComposite, item.target_composite)
+      && approximatelyEqual(result.role?.composite, expectedComposite)
+      && result.role?.machine_recommendation === expected.recommendation;
+    observations.push({
+      snapshot_id: item.snapshot_id,
+      snapshot_field: item.snapshot_field,
+      position: item.position,
+      expected_composite: expectedComposite,
+      observed_composite: result.role?.composite ?? null,
+      expected_machine_recommendation: expected.recommendation,
+      observed_machine_recommendation: result.role?.machine_recommendation ?? null,
+      status: held ? 'held' : 'violated',
+    });
+  }
+  const heldMembers = observations.filter((item) => item.status === 'held').map((item) => item.snapshot_id);
+  const violatedMembers = observations.filter((item) => item.status === 'violated').map((item) => item.snapshot_id);
+  return {
+    observations,
+    held: { numerator: heldMembers.length, denominator: observations.length, members: heldMembers },
+    violated: { numerator: violatedMembers.length, denominator: observations.length, members: violatedMembers },
+  };
+}
+
 function pairedCoverage(contract, pairs, observations, violations) {
   const pairedRuleIds = contract.rules.map((rule) => rule.id).filter((ruleId) => /^G[1-8]$/.test(ruleId));
   const identifierCounts = new Map();
@@ -565,8 +634,10 @@ function pairedCoverage(contract, pairs, observations, violations) {
 export function evaluateAdapter({ contract, adapter, cases }) {
   validateContract(contract);
   if (typeof adapter !== 'function') throw new TypeError('adapter must be a function');
-  if (!isPlainObject(cases) || !Array.isArray(cases.base) || cases.base.length === 0 || !Array.isArray(cases.pairs)) {
-    throw new TypeError('cases must contain a non-empty base array and a pairs array');
+  if (!isPlainObject(cases) || !Array.isArray(cases.base) || cases.base.length === 0
+    || !Array.isArray(cases.pairs) || !Array.isArray(cases.snapshot_classification)
+    || cases.snapshot_classification.length === 0) {
+    throw new TypeError('cases must contain non-empty base and snapshot-classification arrays plus a pairs array');
   }
   const declaredRuleIds = new Set(contract.rules.map((rule) => rule.id));
   const observations = [];
@@ -587,6 +658,11 @@ export function evaluateAdapter({ contract, adapter, cases }) {
   if (declaredRuleIds.has('G8')) evaluateG8(checkedAdapter, pairsFor('G8'), observations, violations, validationObservations);
   if (declaredRuleIds.has('G9')) evaluateG9(contract, checkedAdapter, cases.base, observations, violations);
   if (declaredRuleIds.has('G10')) evaluateG10(checkedAdapter, cases.base, observations, violations);
+  const snapshotClassification = evaluateSnapshotClassification(
+    contract,
+    checkedAdapter,
+    cases.snapshot_classification,
+  );
 
   return {
     adapter_id: adapter.adapter_id || adapter.name || 'anonymous-adapter',
@@ -594,5 +670,6 @@ export function evaluateAdapter({ contract, adapter, cases }) {
     violations: stableSort(annotateViolations(violations, cases, contract)),
     validation_observations: stableSort(validationObservations),
     adapter_errors: stableSort(adapterErrors),
+    snapshot_classification: snapshotClassification,
   };
 }

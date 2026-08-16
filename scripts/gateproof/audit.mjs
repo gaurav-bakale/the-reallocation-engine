@@ -9,7 +9,7 @@ import {
   sha256,
   validateContract,
 } from './contract.mjs';
-import { MUTATIONS, selectCanonicalCounterexample } from './mutations.mjs';
+import { selectCanonicalCounterexample } from './mutations.mjs';
 
 export const BOUNDED_CONCLUSION = 'No declared contract violation was observed over this recorded run domain.';
 
@@ -26,7 +26,6 @@ const MANDATORY_UNTESTED_AREAS = Object.freeze([
   'Legal correctness of a real visa timeline.',
   'Human adequacy judgment for this assurance case.',
 ]);
-const DECLARED_MUTATIONS = new Map(MUTATIONS.map((item) => [item.id, [...item.targeted_rules]]));
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -128,6 +127,7 @@ function validateEvidenceEnvelopeSchema(envelope) {
     'case_definition',
     'adapter_id',
     'relations',
+    'snapshot_classification',
     'validation',
     'violations',
     'violation_summary',
@@ -175,14 +175,21 @@ function validateEvidenceEnvelopeSchema(envelope) {
 
   const caseDefinition = schemaObject(
     envelope.case_definition,
-    ['definition', 'base_domain', 'relation_domain', 'mutation_witness_domain'],
+    ['definition', 'base_domain', 'relation_domain', 'snapshot_domain', 'mutation_witness_domain'],
     [],
     'envelope.case_definition',
   );
   const definition = schemaObject(
     caseDefinition.definition,
     ['fixture_domain', 'transformation_order', 'counterexample_classification_fingerprint', 'fingerprint'],
-    ['representative_values', 'recommendation_boundaries', 'boundary_allocation_order', 'named_fixture_fingerprint'],
+    [
+      'representative_values',
+      'recommendation_boundaries',
+      'boundary_allocation_order',
+      'named_fixture_fingerprint',
+      'snapshot_classification_order',
+      'snapshot_classification_cases',
+    ],
     'envelope.case_definition.definition',
   );
   if (Object.hasOwn(definition, 'representative_values')) {
@@ -206,8 +213,22 @@ function validateEvidenceEnvelopeSchema(envelope) {
       );
     });
   }
+  if (Object.hasOwn(definition, 'snapshot_classification_cases')) {
+    schemaArray(
+      definition.snapshot_classification_cases,
+      'envelope.case_definition.definition.snapshot_classification_cases',
+    ).forEach((item, index) => {
+      schemaObject(
+        item,
+        ['snapshot_id', 'snapshot_field', 'position', 'target_composite', 'role_id'],
+        [],
+        `envelope.case_definition.definition.snapshot_classification_cases[${index}]`,
+      );
+    });
+  }
   validateMemberCoverageSchema(caseDefinition.base_domain, 'envelope.case_definition.base_domain');
   validateMemberCoverageSchema(caseDefinition.relation_domain, 'envelope.case_definition.relation_domain');
+  validateMemberCoverageSchema(caseDefinition.snapshot_domain, 'envelope.case_definition.snapshot_domain');
   const witnessDomain = schemaObject(
     caseDefinition.mutation_witness_domain,
     ['denominator', 'members', 'records', 'fingerprint'],
@@ -257,6 +278,42 @@ function validateEvidenceEnvelopeSchema(envelope) {
       `envelope.relations[${relationIndex}].coverage`,
     );
   });
+
+  const snapshotClassification = schemaObject(
+    envelope.snapshot_classification,
+    [
+      'evidence_level',
+      'observations',
+      'held',
+      'violated',
+      'observation_members',
+      'expected_observation_members',
+      'coverage',
+    ],
+    [],
+    'envelope.snapshot_classification',
+  );
+  schemaArray(snapshotClassification.observations, 'envelope.snapshot_classification.observations')
+    .forEach((observation, index) => {
+      schemaObject(observation, [
+        'snapshot_id',
+        'snapshot_field',
+        'position',
+        'expected_composite',
+        'observed_composite',
+        'expected_machine_recommendation',
+        'observed_machine_recommendation',
+        'status',
+      ], [], `envelope.snapshot_classification.observations[${index}]`);
+    });
+  validateRatioCoverageSchema(snapshotClassification.held, 'envelope.snapshot_classification.held');
+  validateRatioCoverageSchema(snapshotClassification.violated, 'envelope.snapshot_classification.violated');
+  schemaObject(
+    snapshotClassification.coverage,
+    ['complete', 'missing_members', 'unexpected_members'],
+    [],
+    'envelope.snapshot_classification.coverage',
+  );
 
   const validation = schemaObject(
     envelope.validation,
@@ -730,6 +787,61 @@ function buildRelations(contract, evaluation, cases) {
   });
 }
 
+function buildSnapshotClassification(evaluation, cases) {
+  if (!isPlainObject(evaluation.snapshot_classification)) {
+    throw new TypeError('evaluation.snapshot_classification must be an object');
+  }
+  const observations = requireNonEmptyArray(
+    evaluation.snapshot_classification.observations,
+    'evaluation.snapshot_classification.observations',
+  ).map((item, index) => {
+    if (!isPlainObject(item)) throw new TypeError(`snapshot observation ${index} must be an object`);
+    requireString(item.snapshot_id, `snapshot observation ${index}.snapshot_id`);
+    requireString(item.snapshot_field, `snapshot observation ${index}.snapshot_field`);
+    requireString(item.position, `snapshot observation ${index}.position`);
+    requireFiniteNumber(item.expected_composite, `snapshot observation ${index}.expected_composite`);
+    if (item.observed_composite !== null) {
+      requireFiniteNumber(item.observed_composite, `snapshot observation ${index}.observed_composite`);
+    }
+    requireString(item.expected_machine_recommendation, `snapshot observation ${index}.expected_machine_recommendation`);
+    if (item.observed_machine_recommendation !== null) {
+      requireString(item.observed_machine_recommendation, `snapshot observation ${index}.observed_machine_recommendation`);
+    }
+    if (!['held', 'violated'].includes(item.status)) throw new TypeError(`unknown snapshot status: ${item.status}`);
+    return cloneCanonical(item);
+  });
+  const members = namedCoverage(observations, 'snapshot_id', 'snapshot observations').members;
+  const expectedMembers = namedCoverage(
+    requireNonEmptyArray(cases.snapshot_classification, 'cases.snapshot_classification'),
+    'snapshot_id',
+    'snapshot classification cases',
+  ).members;
+  const expectedSet = new Set(expectedMembers);
+  const observedSet = new Set(members);
+  const missingMembers = expectedMembers.filter((item) => !observedSet.has(item));
+  const unexpectedMembers = members.filter((item) => !expectedSet.has(item));
+  const heldMembers = observations.filter((item) => item.status === 'held').map((item) => item.snapshot_id);
+  const violatedMembers = observations.filter((item) => item.status === 'violated').map((item) => item.snapshot_id);
+  const snapshot = {
+    evidence_level: 'implementation-snapshot',
+    observations,
+    held: { numerator: heldMembers.length, denominator: observations.length, members: heldMembers },
+    violated: { numerator: violatedMembers.length, denominator: observations.length, members: violatedMembers },
+    observation_members: members,
+    expected_observation_members: expectedMembers,
+    coverage: {
+      complete: missingMembers.length === 0 && unexpectedMembers.length === 0 && expectedMembers.length > 0,
+      missing_members: missingMembers,
+      unexpected_members: unexpectedMembers,
+    },
+  };
+  if (canonicalJson(evaluation.snapshot_classification.held) !== canonicalJson(snapshot.held)
+    || canonicalJson(evaluation.snapshot_classification.violated) !== canonicalJson(snapshot.violated)) {
+    throw new TypeError('snapshot classification summaries contradict observations');
+  }
+  return snapshot;
+}
+
 function expectedValidationCases(cases) {
   const expected = requireNonEmptyArray(cases.pairs, 'cases.pairs')
     .filter((pair) => pair.relation_id === 'G8' || pair.pair_id === 'G7:blank-override-reason')
@@ -879,6 +991,7 @@ function classifyMutationViolation(item, mutationId, expectedWitnesses, declared
 }
 
 function buildMutations(mutationResults, witnessDomain, contract) {
+  const declaredMutations = new Map(contract.mutation_registry.map((item) => [item.id, [...item.targeted_rules]]));
   const results = requireNonEmptyArray(mutationResults, 'mutation_results')
     .map((item) => cloneCanonical(item))
     .sort((left, right) => compareUtf8(left.mutation_id, right.mutation_id));
@@ -891,7 +1004,7 @@ function buildMutations(mutationResults, witnessDomain, contract) {
   const reviewedViolationMembers = [];
   const semanticViolationMembers = [];
   for (const result of results) {
-    const targetedRules = DECLARED_MUTATIONS.get(result.mutation_id);
+    const targetedRules = declaredMutations.get(result.mutation_id);
     if (!targetedRules) throw new TypeError(`unknown declared mutation: ${result.mutation_id}`);
     if (canonicalJson(result.targeted_rules) !== canonicalJson(targetedRules)) {
       throw new TypeError(`mutation targeted rules contradict declaration: ${result.mutation_id}`);
@@ -931,7 +1044,7 @@ function buildMutations(mutationResults, witnessDomain, contract) {
       throw new TypeError(`mutation counterexample contradicts canonical witness: ${result.mutation_id}`);
     }
   }
-  const declaredMembers = [...DECLARED_MUTATIONS.keys()].sort(compareUtf8);
+  const declaredMembers = [...declaredMutations.keys()].sort(compareUtf8);
   const resultMembers = results.map((item) => item.mutation_id);
   const resultSet = new Set(resultMembers);
   const missingMembers = declaredMembers.filter((item) => !resultSet.has(item));
@@ -1004,8 +1117,10 @@ function buildCaseDefinition(cases, recordedWitnessDomain = null) {
   }
   const base = requireNonEmptyArray(cases.base, 'cases.base');
   const pairs = requireNonEmptyArray(cases.pairs, 'cases.pairs');
+  const snapshotCases = requireNonEmptyArray(cases.snapshot_classification, 'cases.snapshot_classification');
   const baseCoverage = namedCoverage(base, 'role_id', 'cases.base');
   const pairCoverage = namedCoverage(pairs, 'pair_id', 'cases.pairs');
+  const snapshotCoverage = namedCoverage(snapshotCases, 'snapshot_id', 'cases.snapshot_classification');
   const witnessDomain = recordedWitnessDomain === null
     ? buildMutationWitnessDomain(cases)
     : normalizeMutationWitnessDomain(recordedWitnessDomain);
@@ -1034,11 +1149,21 @@ function buildCaseDefinition(cases, recordedWitnessDomain = null) {
     definition: { ...definition, fingerprint: computedFingerprint },
     base_domain: baseCoverage,
     relation_domain: pairCoverage,
+    snapshot_domain: snapshotCoverage,
     mutation_witness_domain: witnessDomain,
   };
 }
 
-function deriveOutcome({ exitCode, stopCondition, relations, validation, mutations, violations, adapterErrors }) {
+function deriveOutcome({
+  exitCode,
+  stopCondition,
+  relations,
+  snapshotClassification,
+  validation,
+  mutations,
+  violations,
+  adapterErrors,
+}) {
   const incompleteRelations = relations.filter((relation) => !relation.coverage.complete).map((relation) => relation.rule_id);
   const failureReasons = [];
   if (exitCode !== 0) failureReasons.push('NONZERO_EXIT');
@@ -1046,6 +1171,8 @@ function deriveOutcome({ exitCode, stopCondition, relations, validation, mutatio
   if (violations.length > 0) failureReasons.push('PRODUCTION_VIOLATIONS');
   if (adapterErrors.length > 0) failureReasons.push('ADAPTER_ERRORS');
   if (incompleteRelations.length > 0) failureReasons.push('INCOMPLETE_RELATION_COVERAGE');
+  if (!snapshotClassification.coverage.complete) failureReasons.push('INCOMPLETE_SNAPSHOT_CLASSIFICATION_COVERAGE');
+  if (snapshotClassification.violated.numerator > 0) failureReasons.push('SNAPSHOT_CLASSIFICATION_VIOLATIONS');
   if (!validation.reconciliation.complete) failureReasons.push('INVALID_EVIDENCE_RECONCILIATION');
   if (!mutations.declared_coverage.complete) failureReasons.push('INCOMPLETE_MUTATION_COVERAGE');
   if (mutations.summary.survivors.length > 0) failureReasons.push('MUTATION_SURVIVORS');
@@ -1093,6 +1220,7 @@ export function buildEvidence(context) {
   const timestamp = requireString(context.timestamp, 'timestamp');
   const runId = `${timestampSlug(timestamp)}-${fingerprints.contract.slice(0, 8)}-${fingerprints.production_source_set.slice(0, 8)}-${fingerprints.generated_case_definition.slice(0, 8)}`;
   const relations = buildRelations(contract, context.evaluation, context.cases);
+  const snapshotClassification = buildSnapshotClassification(context.evaluation, context.cases);
   const adapterErrors = requireArray(context.evaluation.adapter_errors, 'evaluation.adapter_errors')
     .map((item, index) => {
       if (!isPlainObject(item)) throw new TypeError(`evaluation.adapter_errors[${index}] must be an object`);
@@ -1134,6 +1262,7 @@ export function buildEvidence(context) {
     exitCode: context.exit_code,
     stopCondition,
     relations,
+    snapshotClassification,
     validation,
     mutations,
     violations,
@@ -1150,6 +1279,7 @@ export function buildEvidence(context) {
     case_definition: caseDefinition,
     adapter_id: requireString(context.evaluation.adapter_id, 'evaluation.adapter_id'),
     relations,
+    snapshot_classification: snapshotClassification,
     validation,
     violations,
     violation_summary: violationSummary,
@@ -1238,6 +1368,7 @@ export function renderAssuranceCase(envelope) {
     '|---|---|---|',
     '| Supplied hard gates controlled decisions | G1, G2, G3 observations | Does not establish that supplied gate values were true |',
     '| Invalid evidence did not become a recommendation | G8 cases | Tests only declared invalid classes |',
+    '| Recorded classifier matched the implementation snapshot | Named below/at/above snapshot observations | Snapshot values remain unsettled and are not endorsed as correct policy |',
     '| Arithmetic and trace labels survived computation | G6 and G9 | Does not authenticate the named records |',
     '| The verifier detected targeted regressions | Named mutation outcomes and counterexamples | Does not prove detection of every possible bug |',
     '| The run can be replayed | Contract, source, fixture, and environment fingerprints | Other environments may expose untested behavior |',
@@ -1272,6 +1403,7 @@ export function renderAssuranceCase(envelope) {
     `- Apply threshold: ${markdownCode(snapshot.apply_threshold)}`,
     `- Consider floor: ${markdownCode(snapshot.consider_floor)}`,
     `- Gate zero: ${markdownCode(snapshot.gate_zero)}`,
+    `- Soft-timeline threshold: ${markdownCode(snapshot.soft_timeline_threshold)}`,
     `- Unsettled fields: ${markdownMembers(snapshot.unsettled)}`,
     '',
     '## Recorded case definition',
@@ -1279,6 +1411,7 @@ export function renderAssuranceCase(envelope) {
     `- Definition fingerprint: ${markdownCode(envelope.case_definition.definition.fingerprint)}`,
     `- Base roles recorded: ${envelope.case_definition.base_domain.denominator} (${markdownMembers(envelope.case_definition.base_domain.members)})`,
     `- Relation pairs recorded: ${envelope.case_definition.relation_domain.denominator} (${markdownMembers(envelope.case_definition.relation_domain.members)})`,
+    `- Snapshot-classification cases recorded: ${envelope.case_definition.snapshot_domain.denominator} (${markdownMembers(envelope.case_definition.snapshot_domain.members)})`,
     `- Mutation ranking witnesses recorded: ${envelope.case_definition.mutation_witness_domain.denominator}`,
     `- Mutation ranking witness fingerprint: ${markdownCode(envelope.case_definition.mutation_witness_domain.fingerprint)}`,
     '',
@@ -1289,6 +1422,18 @@ export function renderAssuranceCase(envelope) {
     '|---|---|---:|---:|---|---|',
     ...envelope.relations.map((relation) => (
       `| ${markdownCell(relation.rule_id)} — ${markdownCell(relation.relation)} | ${markdownCell(relation.evidence_level)} | ${relation.held.numerator}/${relation.held.denominator} | ${relation.violated.numerator}/${relation.violated.denominator} | ${relation.coverage.complete ? 'complete' : 'incomplete'} | ${markdownCell(members(relation.observation_members))} |`
+    )),
+    '',
+    '## Implementation-snapshot classification',
+    '',
+    `Snapshot observations held: ${envelope.snapshot_classification.held.numerator}/${envelope.snapshot_classification.held.denominator} held (${markdownMembers(envelope.snapshot_classification.held.members)})`,
+    `Snapshot coverage: ${envelope.snapshot_classification.coverage.complete ? 'complete' : 'incomplete'}`,
+    'These observations verify conformance to the unsettled snapshot; they do not establish that its thresholds are correct in the world.',
+    '',
+    '| Snapshot member | Field | Position | Expected composite | Observed composite | Expected recommendation | Observed recommendation | Status |',
+    '|---|---|---|---:|---:|---|---|---|',
+    ...envelope.snapshot_classification.observations.map((item) => (
+      `| ${markdownCell(item.snapshot_id)} | ${markdownCell(item.snapshot_field)} | ${markdownCell(item.position)} | ${markdownCell(item.expected_composite)} | ${markdownCell(item.observed_composite)} | ${markdownCell(item.expected_machine_recommendation)} | ${markdownCell(item.observed_machine_recommendation)} | ${markdownCell(item.status)} |`
     )),
     '',
     '## Validation observations',
@@ -1445,6 +1590,7 @@ function validateRenderedAssuranceCase(envelope, markdown) {
   ];
   const tailHeadings = [
     '## Relation observations',
+    '## Implementation-snapshot classification',
     '## Validation observations',
     '### Validation reconciliation failures',
     '## Trace reconciliation',
@@ -1524,6 +1670,8 @@ function verifyEnvelopeIntegrity(envelope) {
     definition: envelope.case_definition?.definition,
     base: envelope.case_definition?.base_domain?.members?.map((roleId) => ({ role_id: roleId })),
     pairs: envelope.case_definition?.relation_domain?.members?.map((pairId) => ({ pair_id: pairId })),
+    snapshot_classification: envelope.case_definition?.snapshot_domain?.members
+      ?.map((snapshotId) => ({ snapshot_id: snapshotId })),
   }, envelope.case_definition?.mutation_witness_domain);
   if (canonicalJson(rebuiltCaseDefinition) !== canonicalJson(envelope.case_definition)) {
     throw harnessError('CASE_DOMAIN_COUNT_MISMATCH');
@@ -1549,10 +1697,19 @@ function verifyEnvelopeIntegrity(envelope) {
       pair_id: pairId,
       relation_id: pairId.split(':')[0],
     })),
+    snapshot_classification: rebuiltCaseDefinition.snapshot_domain.members
+      .map((snapshotId) => ({ snapshot_id: snapshotId })),
   };
   const rebuiltRelations = buildRelations(contract, { observations: relationObservations }, reconstructedCases);
   if (canonicalJson(rebuiltRelations) !== canonicalJson(envelope.relations)) {
     throw harnessError('RELATION_COUNT_MISMATCH');
+  }
+  const rebuiltSnapshotClassification = buildSnapshotClassification(
+    { snapshot_classification: envelope.snapshot_classification },
+    reconstructedCases,
+  );
+  if (canonicalJson(rebuiltSnapshotClassification) !== canonicalJson(envelope.snapshot_classification)) {
+    throw harnessError('SNAPSHOT_CLASSIFICATION_COUNT_MISMATCH');
   }
   const rebuiltValidation = buildValidation(
     { validation_observations: envelope.validation?.observations },
@@ -1605,6 +1762,7 @@ function verifyEnvelopeIntegrity(envelope) {
     exitCode: envelope.exit_code,
     stopCondition: envelope.stop_condition,
     relations: rebuiltRelations,
+    snapshotClassification: rebuiltSnapshotClassification,
     validation: rebuiltValidation,
     mutations: rebuiltMutations,
     violations: envelope.violations,

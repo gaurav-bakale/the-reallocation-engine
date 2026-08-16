@@ -29,6 +29,16 @@ const TRANSFORMATION_ORDER = Object.freeze([
   'G7:blank-override-reason',
   'G8:invalid-required-gate',
 ]);
+const SNAPSHOT_CLASSIFICATION_ORDER = Object.freeze([
+  'SNAPSHOT:consider-floor:below',
+  'SNAPSHOT:consider-floor:at',
+  'SNAPSHOT:consider-floor:above',
+  'SNAPSHOT:apply-threshold:below',
+  'SNAPSHOT:apply-threshold:at',
+  'SNAPSHOT:apply-threshold:above',
+  'SNAPSHOT:soft-timeline:above-apply-threshold',
+]);
+const SNAPSHOT_DELTA = 0.0001;
 
 function clone(value) {
   return structuredClone(value);
@@ -133,9 +143,13 @@ function generateGrid(contract) {
   return entries;
 }
 
-function generateBoundaryRole(boundaryId, targetComposite, weights, allocationOrder) {
-  const role = roleTemplate(`boundary-${boundaryId}`);
-  let remaining = targetComposite;
+function generateBoundaryRole(roleId, targetComposite, weights, allocationOrder, gates = {}) {
+  const role = roleTemplate(roleId);
+  role.liveness.factor = gates.liveness ?? 1;
+  role.timeline.factor = gates.timeline ?? 1;
+  const gateProduct = role.liveness.factor * role.timeline.factor;
+  if (!(gateProduct > 0)) throw new TypeError(`cannot generate recommendation boundary: ${roleId}`);
+  let remaining = targetComposite / gateProduct;
   for (const factor of allocationOrder) role[factor].p = 0;
   for (const factor of allocationOrder) {
     const weight = weights[factor];
@@ -144,8 +158,53 @@ function generateBoundaryRole(boundaryId, targetComposite, weights, allocationOr
     role[factor].p = value;
     remaining -= value * weight;
   }
-  if (Math.abs(remaining) > 1e-12) throw new TypeError(`cannot generate recommendation boundary: ${boundaryId}`);
+  if (Math.abs(remaining) > 1e-12) throw new TypeError(`cannot generate recommendation boundary: ${roleId}`);
   return role;
+}
+
+function generateSnapshotClassification(contract, allocationOrder) {
+  const snapshot = contract.implementation_snapshot;
+  const definitions = [
+    ['SNAPSHOT:consider-floor:below', 'consider_floor', 'below', snapshot.consider_floor - SNAPSHOT_DELTA],
+    ['SNAPSHOT:consider-floor:at', 'consider_floor', 'at', snapshot.consider_floor],
+    ['SNAPSHOT:consider-floor:above', 'consider_floor', 'above', snapshot.consider_floor + SNAPSHOT_DELTA],
+    ['SNAPSHOT:apply-threshold:below', 'apply_threshold', 'below', snapshot.apply_threshold - SNAPSHOT_DELTA],
+    ['SNAPSHOT:apply-threshold:at', 'apply_threshold', 'at', snapshot.apply_threshold],
+    ['SNAPSHOT:apply-threshold:above', 'apply_threshold', 'above', snapshot.apply_threshold + SNAPSHOT_DELTA],
+  ].map(([snapshotId, snapshotField, position, targetComposite]) => ({
+    snapshot_id: snapshotId,
+    snapshot_field: snapshotField,
+    position,
+    target_composite: Number(targetComposite.toFixed(4)),
+    role: generateBoundaryRole(
+      snapshotId.toLowerCase().replaceAll(':', '-'),
+      targetComposite,
+      snapshot.weights,
+      allocationOrder,
+    ),
+  }));
+  const softTimeline = 0.5;
+  if (!(softTimeline > snapshot.gate_zero && softTimeline < snapshot.soft_timeline_threshold)) {
+    throw new TypeError('declared soft-timeline snapshot witness is outside the implementation snapshot');
+  }
+  const softTarget = Number((snapshot.apply_threshold + SNAPSHOT_DELTA).toFixed(4));
+  definitions.push({
+    snapshot_id: 'SNAPSHOT:soft-timeline:above-apply-threshold',
+    snapshot_field: 'soft_timeline_threshold',
+    position: 'above-apply-threshold',
+    target_composite: softTarget,
+    role: generateBoundaryRole(
+      'snapshot-soft-timeline-above-apply-threshold',
+      softTarget,
+      snapshot.weights,
+      allocationOrder,
+      { timeline: softTimeline },
+    ),
+  });
+  if (canonicalJson(definitions.map((item) => item.snapshot_id)) !== canonicalJson(SNAPSHOT_CLASSIFICATION_ORDER)) {
+    throw new TypeError('snapshot classification order drifted');
+  }
+  return definitions;
 }
 
 function generateRelationPairs(named, contract) {
@@ -176,31 +235,45 @@ function generateRelationPairs(named, contract) {
   }
 
   for (const gate of ['liveness', 'timeline']) {
-    for (const lower of REPRESENTATIVE_VALUES.gates.filter((value) => value < 1)) {
-      const transformed = clone(healthy);
-      transformed[gate].factor = lower;
-      addPair(pairs, 'G3', `${gate}-lowered:${lower}`, healthy, transformed, 'named',
-        lower === 0 || lower === contract.implementation_snapshot.gate_zero ? 'boundary' : 'interior');
+    for (const higher of REPRESENTATIVE_VALUES.gates) {
+      for (const lower of REPRESENTATIVE_VALUES.gates.filter((value) => value < higher)) {
+        const base = clone(healthy);
+        base[gate].factor = higher;
+        const transformed = clone(base);
+        transformed[gate].factor = lower;
+        const boundaryValues = new Set([0, 1, contract.implementation_snapshot.gate_zero]);
+        addPair(pairs, 'G3', `${gate}-lowered:${higher}-to-${lower}`, base, transformed, 'named',
+          boundaryValues.has(higher) || boundaryValues.has(lower) ? 'boundary' : 'interior');
+      }
     }
   }
 
-  const unswapped = clone(healthy);
-  unswapped.liveness.factor = 0.5;
-  unswapped.timeline.factor = 1;
-  const swapped = clone(unswapped);
-  [swapped.liveness.factor, swapped.timeline.factor] = [unswapped.timeline.factor, unswapped.liveness.factor];
-  addPair(pairs, 'G4', 'gate-swap', unswapped, swapped, 'named', 'boundary');
+  for (const [leftIndex, left] of REPRESENTATIVE_VALUES.gates.entries()) {
+    for (const right of REPRESENTATIVE_VALUES.gates.slice(leftIndex + 1)) {
+      const unswapped = clone(healthy);
+      unswapped.liveness.factor = left;
+      unswapped.timeline.factor = right;
+      const swapped = clone(unswapped);
+      [swapped.liveness.factor, swapped.timeline.factor] = [unswapped.timeline.factor, unswapped.liveness.factor];
+      const boundaryValues = new Set([0, 1, contract.implementation_snapshot.gate_zero]);
+      addPair(pairs, 'G4', `gate-swap:${left}-${right}`, unswapped, swapped, 'named',
+        boundaryValues.has(left) || boundaryValues.has(right) ? 'boundary' : 'interior');
+    }
+  }
 
   const batch = named.map((role) => clone(role));
   addPair(pairs, 'G5', 'reverse-named-batch', batch, [...batch].reverse(), 'named', 'interior');
 
-  const alternateSource = Object.fromEntries(
-    contract.allowed_sources.map((source, index, sources) => [source, sources[(index + 1) % sources.length]]),
-  );
   for (const factor of ['sponsorship', 'fit', 'role_quality', 'liveness', 'timeline']) {
-    const transformed = clone(healthy);
-    transformed[factor].source = alternateSource[transformed[factor].source];
-    addPair(pairs, 'G6', `${factor}-source-change`, healthy, transformed, 'named', 'interior');
+    for (const from of contract.allowed_sources) {
+      for (const to of contract.allowed_sources.filter((source) => source !== from)) {
+        const base = clone(healthy);
+        base[factor].source = from;
+        const transformed = clone(base);
+        transformed[factor].source = to;
+        addPair(pairs, 'G6', `${factor}-source:${from}-to-${to}`, base, transformed, 'named', 'interior');
+      }
+    }
   }
 
   const noOverride = clone(named.find((role) => role.role_id === 'named-documented-override'));
@@ -253,11 +326,20 @@ export function generateCases(contract) {
     { boundary_id: 'apply-threshold', composite: contract.implementation_snapshot.apply_threshold },
   ];
   const boundaryAllocationOrder = Object.keys(contract.implementation_snapshot.weights).sort();
+  const snapshotClassification = generateSnapshotClassification(contract, boundaryAllocationOrder);
   const definitionWithoutFingerprint = {
     fixture_domain: contract.fixture_domain,
     representative_values: clone(REPRESENTATIVE_VALUES),
     recommendation_boundaries: recommendationBoundaries,
     boundary_allocation_order: boundaryAllocationOrder,
+    snapshot_classification_order: [...SNAPSHOT_CLASSIFICATION_ORDER],
+    snapshot_classification_cases: snapshotClassification.map((item) => ({
+      snapshot_id: item.snapshot_id,
+      snapshot_field: item.snapshot_field,
+      position: item.position,
+      target_composite: item.target_composite,
+      role_id: item.role.role_id,
+    })),
     transformation_order: [...TRANSFORMATION_ORDER],
     named_fixture_fingerprint: namedFixtureFingerprint,
   };
@@ -266,7 +348,7 @@ export function generateCases(contract) {
     fingerprint: sha256(definitionWithoutFingerprint),
   };
   const boundaryRoles = recommendationBoundaries.map(({ boundary_id: boundaryId, composite }) => (
-    generateBoundaryRole(boundaryId, composite, contract.implementation_snapshot.weights, boundaryAllocationOrder)
+    generateBoundaryRole(`boundary-${boundaryId}`, composite, contract.implementation_snapshot.weights, boundaryAllocationOrder)
   ));
   const namedBoundaryIds = new Set(['named-ch16-impossible-timeline', 'named-ghost-posting']);
   const baseEntries = [
@@ -290,5 +372,5 @@ export function generateCases(contract) {
   });
   definition.counterexample_classification_fingerprint = counterexampleClassificationFingerprint;
   definition.fingerprint = sha256({ ...definitionWithoutFingerprint, counterexample_classification_fingerprint: counterexampleClassificationFingerprint });
-  return { base, base_metadata: baseMetadata, pairs, definition };
+  return { base, base_metadata: baseMetadata, pairs, snapshot_classification: snapshotClassification, definition };
 }

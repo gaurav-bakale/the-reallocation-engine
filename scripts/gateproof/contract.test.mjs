@@ -28,7 +28,7 @@ const APPROVED_RULES = {
 
 const valid = {
   contract_id: 'role-scorer-hard-gates',
-  contract_version: '1.0.0',
+  contract_version: '1.1.0',
   fixture_domain: 'gateproof-v1',
   allowed_sources: ['record', 'model-judgment', 'your-input'],
   recommendation_order: { Skip: 0, Consider: 1, Apply: 2 },
@@ -41,19 +41,67 @@ const valid = {
     evidence_level,
     relation,
   })),
+  mutation_registry: [
+    { id: 'gate-as-vote', targeted_rules: ['G1'] },
+    { id: 'liveness-ignored', targeted_rules: ['G1'] },
+    { id: 'timeline-ignored', targeted_rules: ['G1'] },
+    { id: 'missing-is-healthy', targeted_rules: ['G8'] },
+    { id: 'invalid-value-clamped', targeted_rules: ['G8'] },
+    { id: 'override-rewrites-machine', targeted_rules: ['G7'] },
+    { id: 'provenance-dropped', targeted_rules: ['G6'] },
+  ],
   implementation_snapshot: {
-    contract_version: '1.0.0',
+    contract_version: '1.1.0',
     weights: { sponsorship: 0.35, fit: 0.30, role_quality: 0 },
     apply_threshold: 0.30,
     consider_floor: 0.20,
     gate_zero: 0.05,
-    unsettled: ['weights.role_quality', 'consider_floor', 'gate_zero'],
+    soft_timeline_threshold: 0.6,
+    unsettled: ['weights.role_quality', 'consider_floor', 'gate_zero', 'soft_timeline_threshold'],
   },
   linked_artifacts: {
     recipe: 'recipes/gateproof.md',
     card: 'recipes/gateproof.card.md',
   },
 };
+
+test('primary contract version is a semantic version', () => {
+  for (const contractVersion of ['latest', '1', '01.1.0', '1.01.0', '1.1.00', 'v1.1.0']) {
+    const candidate = structuredClone(valid);
+    candidate.contract_version = contractVersion;
+    candidate.implementation_snapshot.contract_version = contractVersion;
+    assert.throws(() => validateContract(candidate), /contract_version must be a semantic version/, contractVersion);
+  }
+  assert.equal(validateContract(structuredClone(valid)).contract_version, '1.1.0');
+});
+
+test('contract snapshot requires the declared soft-timeline asymmetry threshold', () => {
+  const missing = structuredClone(valid);
+  delete missing.implementation_snapshot.soft_timeline_threshold;
+  const malformed = structuredClone(valid);
+  malformed.implementation_snapshot.soft_timeline_threshold = '0.6';
+
+  assert.throws(() => validateContract(missing), /missing required key: soft_timeline_threshold/);
+  assert.throws(() => validateContract(malformed), /soft_timeline_threshold must be a finite number/);
+});
+
+test('stored contract labels the soft-timeline threshold as unsettled policy', () => {
+  const storedContract = loadContract('recipes/contracts/role-scorer-gates.v1.json');
+  assert.ok(storedContract.implementation_snapshot.unsettled.includes('soft_timeline_threshold'));
+});
+
+test('contract independently pins the exact seven mutation IDs and targeted rules', () => {
+  const missing = structuredClone(valid);
+  missing.mutation_registry.pop();
+  const retargeted = structuredClone(valid);
+  retargeted.mutation_registry[0].targeted_rules = ['G2'];
+  const extra = structuredClone(valid);
+  extra.mutation_registry.push({ id: 'unreviewed-mutant', targeted_rules: ['G1'] });
+
+  assert.throws(() => validateContract(missing), /mutation_registry must exactly match/);
+  assert.throws(() => validateContract(retargeted), /gate-as-vote targeted_rules must exactly match G1/);
+  assert.throws(() => validateContract(extra), /mutation_registry must exactly match/);
+});
 
 test('canonical JSON ignores object insertion order', () => {
   assert.equal(canonicalJson({ b: 2, a: 1 }), canonicalJson({ a: 1, b: 2 }));
@@ -163,18 +211,18 @@ test('source-set manifest and fingerprint do not depend on en-US or sv-SE collat
 });
 
 test('drift checker reports exact snapshot and linked-version mismatches', () => {
-  const implementation = { contract_version: '1.0.0', implementation_snapshot: { ...valid.implementation_snapshot, gate_zero: 0.10 } };
-  const snapshotDrift = checkDrift(valid, implementation, { recipe: '1.0.0', card: '1.0.0', fixture_domain: 'gateproof-v1' });
+  const implementation = { contract_version: '1.1.0', implementation_snapshot: { ...valid.implementation_snapshot, gate_zero: 0.10 } };
+  const snapshotDrift = checkDrift(valid, implementation, { recipe: '1.1.0', card: '1.1.0', fixture_domain: 'gateproof-v1' });
   assert.deepEqual(snapshotDrift, {
     ok: false,
     mismatches: [{ path: 'implementation_snapshot.gate_zero', expected: 0.05, observed: 0.10 }],
   });
 
-  const versionDrift = checkDrift(valid, { contract_version: '1.0.0', implementation_snapshot: valid.implementation_snapshot }, { recipe: '1.1.0', card: '0.9.0', fixture_domain: 'other-domain' });
+  const versionDrift = checkDrift(valid, { contract_version: '1.1.0', implementation_snapshot: valid.implementation_snapshot }, { recipe: '1.2.0', card: '0.9.0', fixture_domain: 'other-domain' });
   assert.equal(versionDrift.ok, false);
   assert.deepEqual(versionDrift.mismatches, [
-    { path: 'linked_artifacts.recipe.contract_version', expected: '1.0.0', observed: '1.1.0' },
-    { path: 'linked_artifacts.card.contract_version', expected: '1.0.0', observed: '0.9.0' },
+    { path: 'linked_artifacts.recipe.contract_version', expected: '1.1.0', observed: '1.2.0' },
+    { path: 'linked_artifacts.card.contract_version', expected: '1.1.0', observed: '0.9.0' },
     { path: 'fixture_domain', expected: 'gateproof-v1', observed: 'other-domain' },
   ]);
 });
@@ -183,7 +231,7 @@ test('drift checker returns one mismatch when an implementation snapshot field i
   const implementationSnapshot = { ...valid.implementation_snapshot };
   delete implementationSnapshot.unsettled;
   assert.deepEqual(
-    checkDrift(valid, { contract_version: '1.0.0', implementation_snapshot: implementationSnapshot }, { recipe: '1.0.0', card: '1.0.0', fixture_domain: 'gateproof-v1' }),
+    checkDrift(valid, { contract_version: '1.1.0', implementation_snapshot: implementationSnapshot }, { recipe: '1.1.0', card: '1.1.0', fixture_domain: 'gateproof-v1' }),
     {
       ok: false,
       mismatches: [{
@@ -225,7 +273,7 @@ test('real recipe and card frontmatter match the contract and an in-memory misma
       ok: false,
       mismatches: [{
         path: 'linked_artifacts.card.contract_version',
-        expected: '1.0.0',
+      expected: '1.1.0',
         observed: '1.0.1',
       }],
     },

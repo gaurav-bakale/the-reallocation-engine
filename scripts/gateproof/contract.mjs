@@ -14,6 +14,7 @@ const TOP_LEVEL_KEYS = new Set([
   'recommendation_order',
   'required_gates',
   'rules',
+  'mutation_registry',
   'implementation_snapshot',
   'linked_artifacts',
 ]);
@@ -23,10 +24,12 @@ const SNAPSHOT_KEYS = new Set([
   'apply_threshold',
   'consider_floor',
   'gate_zero',
+  'soft_timeline_threshold',
   'unsettled',
 ]);
 const GATE_KEYS = new Set(['path', 'min', 'max']);
 const RULE_KEYS = new Set(['id', 'evidence_level', 'relation']);
+const MUTATION_KEYS = new Set(['id', 'targeted_rules']);
 const LINKED_ARTIFACT_KEYS = new Set(['recipe', 'card']);
 const WEIGHT_KEYS = new Set(['sponsorship', 'fit', 'role_quality']);
 const LINKED_FRONTMATTER_KEYS = Object.freeze([
@@ -69,6 +72,15 @@ const APPROVED_RULES = new Map([
   ['G8', Object.freeze({ evidence_level: 'verified-data', relation: 'fail-closed-evidence' })],
   ['G9', Object.freeze({ evidence_level: 'verified-data', relation: 'trace-reconciliation' })],
   ['G10', Object.freeze({ evidence_level: 'implementation-snapshot', relation: 'deterministic-decision-content' })],
+]);
+const APPROVED_MUTATIONS = new Map([
+  ['gate-as-vote', Object.freeze(['G1'])],
+  ['liveness-ignored', Object.freeze(['G1'])],
+  ['timeline-ignored', Object.freeze(['G1'])],
+  ['missing-is-healthy', Object.freeze(['G8'])],
+  ['invalid-value-clamped', Object.freeze(['G8'])],
+  ['override-rewrites-machine', Object.freeze(['G7'])],
+  ['provenance-dropped', Object.freeze(['G6'])],
 ]);
 
 function fail(message) {
@@ -183,6 +195,31 @@ function validateRules(value) {
   }
 }
 
+function validateMutationRegistry(value) {
+  if (!Array.isArray(value) || value.length !== APPROVED_MUTATIONS.size) {
+    fail('mutation_registry must exactly match the seven approved mutations');
+  }
+  const identifiers = new Set();
+  for (const [index, mutation] of value.entries()) {
+    const label = `mutation_registry[${index}]`;
+    requireObject(mutation, label);
+    validateKeys(mutation, MUTATION_KEYS, label);
+    validateRequiredKeys(mutation, ['id', 'targeted_rules'], label);
+    requireString(mutation.id, `${label}.id`);
+    if (identifiers.has(mutation.id)) fail(`duplicate mutation id: ${mutation.id}`);
+    identifiers.add(mutation.id);
+    uniqueStrings(mutation.targeted_rules, `${label}.targeted_rules`);
+    const approved = APPROVED_MUTATIONS.get(mutation.id);
+    if (!approved) fail('mutation_registry must exactly match the seven approved mutations');
+    if (canonicalJson(mutation.targeted_rules) !== canonicalJson(approved)) {
+      fail(`${mutation.id} targeted_rules must exactly match ${approved.join(', ')}`);
+    }
+  }
+  if ([...APPROVED_MUTATIONS.keys()].some((identifier) => !identifiers.has(identifier))) {
+    fail('mutation_registry must exactly match the seven approved mutations');
+  }
+}
+
 function validateSnapshot(value) {
   requireObject(value, 'implementation_snapshot');
   validateKeys(value, SNAPSHOT_KEYS, 'implementation_snapshot');
@@ -192,7 +229,7 @@ function validateSnapshot(value) {
   validateKeys(value.weights, WEIGHT_KEYS, 'implementation_snapshot.weights');
   validateRequiredKeys(value.weights, [...WEIGHT_KEYS], 'implementation_snapshot.weights');
   for (const key of WEIGHT_KEYS) requireFiniteNumber(value.weights[key], `implementation_snapshot.weights.${key}`);
-  for (const key of ['apply_threshold', 'consider_floor', 'gate_zero']) {
+  for (const key of ['apply_threshold', 'consider_floor', 'gate_zero', 'soft_timeline_threshold']) {
     requireFiniteNumber(value[key], `implementation_snapshot.${key}`);
   }
   uniqueStrings(value.unsettled, 'implementation_snapshot.unsettled');
@@ -354,6 +391,7 @@ export function validateContract(value) {
   validateRequiredKeys(value, REQUIRED_TOP_LEVEL_KEYS, 'contract');
   requireString(value.contract_id, 'contract_id');
   requireString(value.contract_version, 'contract_version');
+  if (!SEMVER_PATTERN.test(value.contract_version)) fail('contract_version must be a semantic version');
   requireString(value.fixture_domain, 'fixture_domain');
   uniqueStrings(value.allowed_sources, 'allowed_sources');
   if (value.allowed_sources.length !== APPROVED_ALLOWED_SOURCES.length
@@ -366,6 +404,7 @@ export function validateContract(value) {
   validateRecommendationOrder(value.recommendation_order);
   validateRequiredGates(value.required_gates);
   validateRules(value.rules);
+  validateMutationRegistry(value.mutation_registry);
   validateSnapshot(value.implementation_snapshot);
   if (value.implementation_snapshot.contract_version !== value.contract_version) {
     fail('implementation_snapshot.contract_version must equal contract_version');
