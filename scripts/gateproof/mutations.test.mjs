@@ -4,6 +4,7 @@ import test from 'node:test';
 import { generateCases } from './cases.mjs';
 import { loadContract } from './contract.mjs';
 import {
+  createMutations,
   MUTATIONS,
   runMutationChallenge,
   selectCanonicalCounterexample,
@@ -74,6 +75,17 @@ test('every exported mutation adapter directly satisfies Adapter({ roles, profil
   for (const declaredMutation of MUTATIONS) {
     const output = declaredMutation.adapter({ roles: [structuredClone(healthyRole)], profile: null });
     assert.equal(output.roles.length, 1, declaredMutation.id);
+    assert.equal(output.roles[0].role_id, healthyRole.role_id, declaredMutation.id);
+  }
+});
+
+test('mutation factory binds every public adapter to the supplied validated contract', () => {
+  const bound = createMutations(contract);
+  const healthyRole = cases.base.find((role) => role.role_id === 'named-ch11-proven-sponsor');
+
+  assert.deepEqual(bound.map((item) => item.id), MUTATIONS.map((item) => item.id));
+  for (const declaredMutation of bound) {
+    const output = declaredMutation.adapter({ roles: [structuredClone(healthyRole)], profile: null });
     assert.equal(output.roles[0].role_id, healthyRole.role_id, declaredMutation.id);
   }
 });

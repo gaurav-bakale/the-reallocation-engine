@@ -1,25 +1,12 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { BOUNDED_CONCLUSION, buildEvidence, writeEvidencePair } from './audit.mjs';
-import { generateCases } from './cases.mjs';
-import {
-  checkDrift,
-  fingerprintSourceSet,
-  validateContract,
-} from './contract.mjs';
-import { evaluateAdapter } from './invariants.mjs';
-import { MUTATIONS, runMutationChallenge } from './mutations.mjs';
-import {
-  CONFIG,
-  CONTRACT_VERSION,
-  scoreRoles,
-} from '../score/role-scorer-core.mjs';
-
-const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const MODULE_PATH = fs.realpathSync(fileURLToPath(import.meta.url));
+const DEFAULT_ROOT = path.resolve(path.dirname(MODULE_PATH), '../..');
 const CONTRACT_PATH = 'recipes/contracts/role-scorer-gates.v1.json';
 const PRODUCTION_SOURCE_PATHS = Object.freeze([
   'scripts/gateproof/cli.mjs',
@@ -51,12 +38,14 @@ export const EXIT_CODES = Object.freeze({
   HARNESS_ERROR: 6,
 });
 
-function productionAdapter({ roles, profile }) {
-  return { roles: scoreRoles(roles, profile) };
+function productionAdapter(core) {
+  const adapter = ({ roles, profile }) => ({ roles: core.scoreRoles(roles, profile) });
+  adapter.adapter_id = 'production-role-scorer';
+  return adapter;
 }
-productionAdapter.adapter_id = 'production-role-scorer';
 
-function implementationDescriptor() {
+function implementationDescriptor(core) {
+  const { CONFIG, CONTRACT_VERSION } = core;
   return {
     contract_version: CONTRACT_VERSION,
     implementation_snapshot: {
@@ -74,9 +63,60 @@ function implementationDescriptor() {
   };
 }
 
-function readContract(root) {
-  const source = fs.readFileSync(path.join(root, CONTRACT_PATH), 'utf8');
-  return validateContract(JSON.parse(source));
+function invalidInput(cause) {
+  const error = new Error('GateProof input is invalid', { cause });
+  error.code = 'INVALID_INPUT';
+  return error;
+}
+
+function fileSha256(filePath) {
+  return createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
+async function importRootModule(root, relativePath) {
+  const absolute = path.resolve(root, relativePath);
+  const moduleUrl = pathToFileURL(absolute);
+  moduleUrl.searchParams.set('gateproof_sha256', fileSha256(absolute));
+  return import(moduleUrl.href);
+}
+
+function assertRootCliMatches(root) {
+  const suppliedCli = path.resolve(root, 'scripts/gateproof/cli.mjs');
+  if (fs.realpathSync(suppliedCli) === MODULE_PATH) return;
+  if (!fs.readFileSync(suppliedCli).equals(fs.readFileSync(MODULE_PATH))) {
+    const error = new Error('supplied root CLI does not match the executing GateProof API module');
+    error.code = 'ROOT_SOURCE_MISMATCH';
+    throw error;
+  }
+}
+
+async function loadContractRuntime(root) {
+  assertRootCliMatches(root);
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(path.join(root, CONTRACT_PATH), 'utf8'));
+  } catch (error) {
+    throw invalidInput(error);
+  }
+  const contractApi = await importRootModule(root, 'scripts/gateproof/contract.mjs');
+  let contract;
+  try {
+    contract = contractApi.validateContract(parsed);
+  } catch (error) {
+    throw invalidInput(error);
+  }
+  return { contract, contractApi };
+}
+
+async function loadRootRuntime(root, contractRuntime) {
+  const [audit, cases, invariants, mutations, core] = await Promise.all([
+    importRootModule(root, 'scripts/gateproof/audit.mjs'),
+    importRootModule(root, 'scripts/gateproof/cases.mjs'),
+    importRootModule(root, 'scripts/gateproof/invariants.mjs'),
+    importRootModule(root, 'scripts/gateproof/mutations.mjs'),
+    importRootModule(root, 'scripts/score/role-scorer-core.mjs'),
+  ]);
+  return { ...contractRuntime, audit, cases, invariants, mutations, core };
 }
 
 function artifactVersion(root, artifactPath, fallbackVersion) {
@@ -130,7 +170,16 @@ function relationLines(contract, evaluation) {
   });
 }
 
-function summary({ contract, productionFingerprint, evaluation, exitCode, provisionalLinks, mutationResults, evidencePaths }) {
+function summary({
+  contract,
+  productionFingerprint,
+  evaluation,
+  exitCode,
+  boundedConclusion,
+  provisionalLinks,
+  mutationResults,
+  evidencePaths,
+}) {
   const lines = [
     `Contract version: ${contract.contract_version}`,
     `Production fingerprint: ${productionFingerprint.slice(0, 12)}`,
@@ -144,7 +193,7 @@ function summary({ contract, productionFingerprint, evaluation, exitCode, provis
     lines.push(`JSON evidence: ${evidencePaths.jsonPath}`);
     lines.push(`Markdown assurance case: ${evidencePaths.markdownPath}`);
   }
-  if (exitCode === EXIT_CODES.NO_DECLARED_VIOLATION_OBSERVED) lines.push(BOUNDED_CONCLUSION);
+  if (exitCode === EXIT_CODES.NO_DECLARED_VIOLATION_OBSERVED) lines.push(boundedConclusion);
   else lines.push(`Stop condition: ${Object.keys(EXIT_CODES).find((key) => EXIT_CODES[key] === exitCode)}`);
   return `${lines.join('\n')}\n`;
 }
@@ -163,27 +212,55 @@ function isValidMode(mode) {
   return mode === 'check' || mode === 'audit';
 }
 
+function auditExitFromEvidence(envelope) {
+  const reasons = new Set(envelope.outcome.failure_reasons);
+  if (reasons.has('PRODUCTION_VIOLATIONS') || reasons.has('ADAPTER_ERRORS')) {
+    return EXIT_CODES.CONTRACT_VIOLATION;
+  }
+  if (reasons.has('MUTATION_SURVIVORS') || reasons.has('INCOMPLETE_MUTATION_COVERAGE')) {
+    return EXIT_CODES.MUTATION_SURVIVED;
+  }
+  return envelope.outcome.status === 'clean'
+    ? EXIT_CODES.NO_DECLARED_VIOLATION_OBSERVED
+    : EXIT_CODES.HARNESS_ERROR;
+}
+
 /** Run GateProof with API-only dependency injection and no ambient output writes in check mode. */
-export function runGateProof({
+export async function runGateProof({
   mode,
   root = DEFAULT_ROOT,
   logsDir = path.join(root, 'logs'),
   reportsDir = path.join(root, 'reports/generated'),
   now = undefined,
-  adapter = productionAdapter,
-  mutationSet = MUTATIONS,
+  adapter = undefined,
+  mutationSet = undefined,
 } = {}) {
   if (!isValidMode(mode) || typeof root !== 'string' || !root.trim()) {
     return stopped(EXIT_CODES.INVALID_INPUT);
   }
 
-  let contract;
+  let contractRuntime;
+  try {
+    contractRuntime = await loadContractRuntime(root);
+  } catch (error) {
+    return stopped(error?.code === 'INVALID_INPUT'
+      ? EXIT_CODES.INVALID_INPUT
+      : EXIT_CODES.HARNESS_ERROR, { error });
+  }
+
+  let runtime;
+  try {
+    runtime = await loadRootRuntime(root, contractRuntime);
+  } catch (error) {
+    return stopped(EXIT_CODES.HARNESS_ERROR, { error });
+  }
+
+  const { contract, contractApi } = runtime;
   let timestamp;
   let cases;
   try {
-    contract = readContract(root);
     timestamp = timestampFrom(now);
-    cases = generateCases(contract);
+    cases = runtime.cases.generateCases(contract);
   } catch (error) {
     return stopped(EXIT_CODES.INVALID_INPUT, { error });
   }
@@ -192,7 +269,7 @@ export function runGateProof({
   let drift;
   try {
     links = linkedVersions(root, contract, cases.definition.fixture_domain);
-    drift = checkDrift(contract, implementationDescriptor(), links.versions);
+    drift = contractApi.checkDrift(contract, implementationDescriptor(runtime.core), links.versions);
   } catch (error) {
     return stopped(EXIT_CODES.HARNESS_ERROR, { error });
   }
@@ -202,10 +279,11 @@ export function runGateProof({
   let evaluation;
   try {
     sourceSets = {
-      production: fingerprintSourceSet(root, PRODUCTION_SOURCE_PATHS),
-      verifier: fingerprintSourceSet(root, VERIFIER_SOURCE_PATHS),
+      production: contractApi.fingerprintSourceSet(root, PRODUCTION_SOURCE_PATHS),
+      verifier: contractApi.fingerprintSourceSet(root, VERIFIER_SOURCE_PATHS),
     };
-    evaluation = evaluateAdapter({ contract, cases, adapter });
+    const activeAdapter = adapter ?? productionAdapter(runtime.core);
+    evaluation = runtime.invariants.evaluateAdapter({ contract, cases, adapter: activeAdapter });
   } catch (error) {
     return stopped(EXIT_CODES.HARNESS_ERROR, { contract, drift, error });
   }
@@ -225,6 +303,7 @@ export function runGateProof({
         productionFingerprint: sourceSets.production.fingerprint,
         evaluation,
         exitCode,
+        boundedConclusion: runtime.audit.BOUNDED_CONCLUSION,
         provisionalLinks: links.provisional,
       }),
     };
@@ -232,22 +311,20 @@ export function runGateProof({
 
   let mutationResults;
   try {
-    mutationResults = runMutationChallenge({ contract, cases, mutations: mutationSet });
+    const activeMutationSet = mutationSet ?? runtime.mutations.createMutations(contract);
+    mutationResults = runtime.mutations.runMutationChallenge({
+      contract,
+      cases,
+      mutations: activeMutationSet,
+    });
   } catch (error) {
     return stopped(EXIT_CODES.HARNESS_ERROR, { contract, drift, evaluation, sourceSets, error });
   }
-  const mutationSurvived = mutationResults.some((result) => result.state === 'survived');
-  const exitCode = productionFailed
-    ? EXIT_CODES.CONTRACT_VIOLATION
-    : mutationSurvived ? EXIT_CODES.MUTATION_SURVIVED : EXIT_CODES.NO_DECLARED_VIOLATION_OBSERVED;
-  const stopCondition = exitCode === 0
-    ? 'NO_DECLARED_VIOLATION_OBSERVED'
-    : exitCode === 3 ? 'CONTRACT_VIOLATION' : 'MUTATION_SURVIVED';
 
   let envelope;
   let evidencePaths;
   try {
-    envelope = buildEvidence({
+    const context = {
       timestamp,
       mode: 'audit',
       contract,
@@ -269,11 +346,24 @@ export function runGateProof({
         ? ['Linked recipe/card files are scheduled for Task 8; their contract versions are provisional in this Task 7 run.']
         : [],
       untested_areas: [],
-      stop_condition: stopCondition,
-      exit_code: exitCode,
       trace_tolerance: TRACE_TOLERANCE,
+    };
+    envelope = runtime.audit.buildEvidence({
+      ...context,
+      stop_condition: 'NO_DECLARED_VIOLATION_OBSERVED',
+      exit_code: EXIT_CODES.NO_DECLARED_VIOLATION_OBSERVED,
     });
-    evidencePaths = writeEvidencePair(envelope, { logsDir, reportsDir });
+    const derivedExitCode = auditExitFromEvidence(envelope);
+    const derivedStopCondition = Object.keys(EXIT_CODES)
+      .find((key) => EXIT_CODES[key] === derivedExitCode);
+    if (derivedExitCode !== EXIT_CODES.NO_DECLARED_VIOLATION_OBSERVED) {
+      envelope = runtime.audit.buildEvidence({
+        ...context,
+        stop_condition: derivedStopCondition,
+        exit_code: derivedExitCode,
+      });
+    }
+    evidencePaths = runtime.audit.writeEvidencePair(envelope, { logsDir, reportsDir });
   } catch (error) {
     return stopped(EXIT_CODES.HARNESS_ERROR, {
       contract,
@@ -284,6 +374,9 @@ export function runGateProof({
       error,
     });
   }
+
+  const exitCode = envelope.exit_code;
+  const stopCondition = envelope.stop_condition;
 
   return {
     exitCode,
@@ -300,6 +393,7 @@ export function runGateProof({
       productionFingerprint: sourceSets.production.fingerprint,
       evaluation,
       exitCode,
+      boundedConclusion: runtime.audit.BOUNDED_CONCLUSION,
       provisionalLinks: links.provisional,
       mutationResults,
       evidencePaths,
@@ -307,18 +401,17 @@ export function runGateProof({
   };
 }
 
-function runCli(argv) {
+async function runCli(argv) {
   if (argv.length !== 1 || !['--check', '--audit'].includes(argv[0])) {
     process.stderr.write(`${USAGE}\n`);
     return EXIT_CODES.INVALID_INPUT;
   }
-  const result = runGateProof({ mode: argv[0].slice(2) });
+  const result = await runGateProof({ mode: argv[0].slice(2) });
   process.stdout.write(result.stdout);
   return result.exitCode;
 }
 
 const invokedPath = process.argv[1] ? fs.realpathSync(process.argv[1]) : null;
-const modulePath = fs.realpathSync(fileURLToPath(import.meta.url));
-if (invokedPath && invokedPath === modulePath) {
-  process.exitCode = runCli(process.argv.slice(2));
+if (invokedPath && invokedPath === MODULE_PATH) {
+  process.exitCode = await runCli(process.argv.slice(2));
 }

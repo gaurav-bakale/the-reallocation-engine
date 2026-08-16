@@ -31,6 +31,18 @@ const LINKED_ARTIFACT_KEYS = new Set(['recipe', 'card']);
 const WEIGHT_KEYS = new Set(['sponsorship', 'fit', 'role_quality']);
 const REQUIRED_TOP_LEVEL_KEYS = [...TOP_LEVEL_KEYS];
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const APPROVED_RELATIONS = new Map([
+  ['G1', 'zero-gate-annihilation'],
+  ['G2', 'vote-non-rescue'],
+  ['G3', 'gate-monotonicity'],
+  ['G4', 'gate-commutativity-for-arithmetic'],
+  ['G5', 'role-permutation-independence'],
+  ['G6', 'provenance-noninterference'],
+  ['G7', 'override-isolation'],
+  ['G8', 'fail-closed-evidence'],
+  ['G9', 'trace-reconciliation'],
+  ['G10', 'deterministic-decision-content'],
+]);
 
 function fail(message) {
   throw new TypeError(message);
@@ -121,6 +133,14 @@ function validateRules(value) {
       fail(`${label}.evidence_level: unknown evidence level: ${rule.evidence_level}`);
     }
   });
+  if (identifiers.size !== APPROVED_RELATIONS.size
+    || [...identifiers].some((identifier) => !APPROVED_RELATIONS.has(identifier))) {
+    fail('rules must declare exact evaluator registry G1-G10');
+  }
+  for (const rule of value) {
+    const approvedRelation = APPROVED_RELATIONS.get(rule.id);
+    if (rule.relation !== approvedRelation) fail(`${rule.id} relation must be ${approvedRelation}`);
+  }
 }
 
 function validateSnapshot(value) {

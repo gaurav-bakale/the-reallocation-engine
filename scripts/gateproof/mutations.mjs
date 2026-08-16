@@ -1,5 +1,5 @@
 import { evaluateAdapter } from './invariants.mjs';
-import { compareUtf8, loadContract } from './contract.mjs';
+import { compareUtf8, loadContract, validateContract } from './contract.mjs';
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -11,9 +11,16 @@ function deepFreeze(value) {
   return Object.freeze(value);
 }
 
-const MUTATION_CONTRACT = deepFreeze(structuredClone(
-  loadContract('recipes/contracts/role-scorer-gates.v1.json'),
-));
+let defaultMutationContract;
+
+function getDefaultMutationContract() {
+  if (defaultMutationContract === undefined) {
+    defaultMutationContract = deepFreeze(structuredClone(
+      loadContract('recipes/contracts/role-scorer-gates.v1.json'),
+    ));
+  }
+  return defaultMutationContract;
+}
 
 function harnessError(reason, context = {}) {
   const error = new Error(`mutation challenge harness error: ${reason}`);
@@ -181,8 +188,7 @@ function scoredRole(role, terms, composite, machineRecommendation, traceGateProd
   };
 }
 
-function gateAsVoteAdapter({ roles }) {
-  const contract = MUTATION_CONTRACT;
+function gateAsVoteAdapter({ roles }, contract = getDefaultMutationContract()) {
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract);
@@ -195,8 +201,7 @@ function gateAsVoteAdapter({ roles }) {
 }
 gateAsVoteAdapter.adapter_id = 'gate-as-vote';
 
-function livenessIgnoredAdapter({ roles }) {
-  const contract = MUTATION_CONTRACT;
+function livenessIgnoredAdapter({ roles }, contract = getDefaultMutationContract()) {
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract);
@@ -209,8 +214,7 @@ function livenessIgnoredAdapter({ roles }) {
 }
 livenessIgnoredAdapter.adapter_id = 'liveness-ignored';
 
-function timelineIgnoredAdapter({ roles }) {
-  const contract = MUTATION_CONTRACT;
+function timelineIgnoredAdapter({ roles }, contract = getDefaultMutationContract()) {
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract);
@@ -223,8 +227,7 @@ function timelineIgnoredAdapter({ roles }) {
 }
 timelineIgnoredAdapter.adapter_id = 'timeline-ignored';
 
-function missingIsHealthyAdapter({ roles }) {
-  const contract = MUTATION_CONTRACT;
+function missingIsHealthyAdapter({ roles }, contract = getDefaultMutationContract()) {
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract, { missingHealthy: true });
@@ -236,8 +239,7 @@ function missingIsHealthyAdapter({ roles }) {
 }
 missingIsHealthyAdapter.adapter_id = 'missing-is-healthy';
 
-function invalidValueClampedAdapter({ roles }) {
-  const contract = MUTATION_CONTRACT;
+function invalidValueClampedAdapter({ roles }, contract = getDefaultMutationContract()) {
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract, { clampInvalid: true });
@@ -249,8 +251,7 @@ function invalidValueClampedAdapter({ roles }) {
 }
 invalidValueClampedAdapter.adapter_id = 'invalid-value-clamped';
 
-function overrideRewritesMachineAdapter({ roles }) {
-  const contract = MUTATION_CONTRACT;
+function overrideRewritesMachineAdapter({ roles }, contract = getDefaultMutationContract()) {
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract);
@@ -266,8 +267,7 @@ function overrideRewritesMachineAdapter({ roles }) {
 }
 overrideRewritesMachineAdapter.adapter_id = 'override-rewrites-machine';
 
-function provenanceDroppedAdapter({ roles }) {
-  const contract = MUTATION_CONTRACT;
+function provenanceDroppedAdapter({ roles }, contract = getDefaultMutationContract()) {
   return {
     roles: roles.map((role) => {
       const terms = acceptedTerms(role, contract);
@@ -286,15 +286,32 @@ function mutation(id, adapter, targetedRules) {
   return Object.freeze({ id, adapter, targeted_rules: Object.freeze([...targetedRules]) });
 }
 
-export const MUTATIONS = Object.freeze([
-  mutation('gate-as-vote', gateAsVoteAdapter, ['G1']),
-  mutation('liveness-ignored', livenessIgnoredAdapter, ['G1']),
-  mutation('timeline-ignored', timelineIgnoredAdapter, ['G1']),
-  mutation('missing-is-healthy', missingIsHealthyAdapter, ['G8']),
-  mutation('invalid-value-clamped', invalidValueClampedAdapter, ['G8']),
-  mutation('override-rewrites-machine', overrideRewritesMachineAdapter, ['G7']),
-  mutation('provenance-dropped', provenanceDroppedAdapter, ['G6']),
+const MUTATION_DEFINITIONS = Object.freeze([
+  Object.freeze({ id: 'gate-as-vote', adapter: gateAsVoteAdapter, targeted_rules: Object.freeze(['G1']) }),
+  Object.freeze({ id: 'liveness-ignored', adapter: livenessIgnoredAdapter, targeted_rules: Object.freeze(['G1']) }),
+  Object.freeze({ id: 'timeline-ignored', adapter: timelineIgnoredAdapter, targeted_rules: Object.freeze(['G1']) }),
+  Object.freeze({ id: 'missing-is-healthy', adapter: missingIsHealthyAdapter, targeted_rules: Object.freeze(['G8']) }),
+  Object.freeze({ id: 'invalid-value-clamped', adapter: invalidValueClampedAdapter, targeted_rules: Object.freeze(['G8']) }),
+  Object.freeze({ id: 'override-rewrites-machine', adapter: overrideRewritesMachineAdapter, targeted_rules: Object.freeze(['G7']) }),
+  Object.freeze({ id: 'provenance-dropped', adapter: provenanceDroppedAdapter, targeted_rules: Object.freeze(['G6']) }),
 ]);
+
+function bindMutationContract(definition, contract) {
+  const adapter = (input) => definition.adapter(input, contract);
+  adapter.adapter_id = definition.id;
+  return mutation(definition.id, adapter, definition.targeted_rules);
+}
+
+/** Build isolated mutation adapters bound to an already validated run contract. */
+export function createMutations(contract) {
+  validateContract(contract);
+  const frozenContract = deepFreeze(structuredClone(contract));
+  return Object.freeze(MUTATION_DEFINITIONS.map((definition) => bindMutationContract(definition, frozenContract)));
+}
+
+export const MUTATIONS = Object.freeze(MUTATION_DEFINITIONS.map((definition) => (
+  mutation(definition.id, definition.adapter, definition.targeted_rules)
+)));
 
 /** Select a stable representative within the finite declared GateProof domain. */
 export function selectCanonicalCounterexample(violations) {

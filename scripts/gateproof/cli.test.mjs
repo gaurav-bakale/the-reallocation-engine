@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { runGateProof } from './cli.mjs';
+import { fingerprintSourceSet } from './contract.mjs';
 import { MUTATIONS } from './mutations.mjs';
 import { scoreRoles } from '../score/role-scorer-core.mjs';
 
@@ -49,6 +50,21 @@ function makeRepositoryCopy() {
     fs.copyFileSync(path.join(REPOSITORY_ROOT, relativePath), destination);
   }
   return root;
+}
+
+function updateContract(root, mutate) {
+  const contractPath = path.join(root, 'recipes/contracts/role-scorer-gates.v1.json');
+  const contract = JSON.parse(fs.readFileSync(contractPath, 'utf8'));
+  mutate(contract);
+  fs.writeFileSync(contractPath, `${JSON.stringify(contract, null, 2)}\n`);
+}
+
+function makeAuditDirs(root) {
+  const logsDir = path.join(root, 'logs');
+  const reportsDir = path.join(root, 'reports/generated');
+  fs.mkdirSync(logsDir, { recursive: true });
+  fs.mkdirSync(reportsDir, { recursive: true });
+  return { logsDir, reportsDir };
 }
 
 function listTree(root) {
@@ -135,7 +151,7 @@ test('--audit exits 0 and creates exactly one agreeing JSON/Markdown pair', () =
   }
 });
 
-test('malformed contract exits 2 without evidence output', () => {
+test('malformed contract exits 2 without evidence output', async () => {
   const root = makeRepositoryCopy();
   const output = makeOutputDirs();
   try {
@@ -144,7 +160,7 @@ test('malformed contract exits 2 without evidence output', () => {
     contract.unapproved_key = true;
     fs.writeFileSync(contractPath, `${JSON.stringify(contract)}\n`);
 
-    const result = runGateProof({
+    const result = await runGateProof({
       mode: 'audit',
       root,
       logsDir: output.logsDir,
@@ -161,10 +177,10 @@ test('malformed contract exits 2 without evidence output', () => {
   }
 });
 
-test('an injected production violation exits 3 and is unavailable from CLI arguments', () => {
+test('an injected production violation exits 3 and is unavailable from CLI arguments', async () => {
   const root = makeRepositoryCopy();
   try {
-    const result = runGateProof({ mode: 'check', root, adapter: violatingAdapter, now: FIXED_NOW });
+    const result = await runGateProof({ mode: 'check', root, adapter: violatingAdapter, now: FIXED_NOW });
     assert.equal(result.exitCode, 3);
     assert.equal(result.stopCondition, 'CONTRACT_VIOLATION');
     assert.ok(result.evaluation.violations.length > 0);
@@ -180,14 +196,14 @@ test('an injected production violation exits 3 and is unavailable from CLI argum
   }
 });
 
-test('an injected declared mutation survivor exits 4', () => {
+test('an injected declared mutation survivor exits 4', async () => {
   const root = makeRepositoryCopy();
   const output = makeOutputDirs();
   try {
     const mutationSet = MUTATIONS.map((mutation) => (
       mutation.id === 'gate-as-vote' ? { ...mutation, adapter: productionAdapter } : mutation
     ));
-    const result = runGateProof({
+    const result = await runGateProof({
       mode: 'audit',
       root,
       logsDir: output.logsDir,
@@ -207,12 +223,12 @@ test('an injected declared mutation survivor exits 4', () => {
   }
 });
 
-test('a linked recipe version mismatch exits 5 before evaluation', () => {
+test('a linked recipe version mismatch exits 5 before evaluation', async () => {
   const root = makeRepositoryCopy();
   try {
     fs.writeFileSync(path.join(root, 'recipes/gateproof.md'), '---\ncontract_version: 9.0.0\n---\n');
     fs.writeFileSync(path.join(root, 'recipes/gateproof.card.md'), '---\ncontract_version: 1.0.0\n---\n');
-    const result = runGateProof({ mode: 'check', root, now: FIXED_NOW });
+    const result = await runGateProof({ mode: 'check', root, now: FIXED_NOW });
     assert.equal(result.exitCode, 5);
     assert.equal(result.stopCondition, 'CONTRACT_DRIFT');
     assert.deepEqual(result.drift.mismatches.map((item) => item.path), [
@@ -223,7 +239,7 @@ test('a linked recipe version mismatch exits 5 before evaluation', () => {
   }
 });
 
-test('an audit output collision exits 6 and preserves the first pair byte-for-byte', () => {
+test('an audit output collision exits 6 and preserves the first pair byte-for-byte', async () => {
   const root = makeRepositoryCopy();
   const output = makeOutputDirs();
   try {
@@ -234,12 +250,12 @@ test('an audit output collision exits 6 and preserves the first pair byte-for-by
       reportsDir: output.reportsDir,
       now: FIXED_NOW,
     };
-    const first = runGateProof(options);
+    const first = await runGateProof(options);
     assert.equal(first.exitCode, 0);
     const json = fs.readFileSync(first.evidencePaths.jsonPath);
     const markdown = fs.readFileSync(first.evidencePaths.markdownPath);
 
-    const collision = runGateProof(options);
+    const collision = await runGateProof(options);
     assert.equal(collision.exitCode, 6);
     assert.equal(collision.stopCondition, 'HARNESS_ERROR');
     assert.deepEqual(fs.readFileSync(first.evidencePaths.jsonPath), json);
@@ -261,6 +277,180 @@ test('unknown CLI arguments print usage and exit 2', () => {
     });
     assert.equal(result.status, 2);
     assert.match(`${result.stdout}${result.stderr}`, /Usage: .*cli\.mjs --(?:check|audit)/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('unsupported or mismatched contract rules exit 2 through API and process CLI', async () => {
+  const invalidRuleSets = [
+    ['unknown G11', (contract) => {
+      contract.rules.push({ id: 'G11', evidence_level: 'book-backed', relation: 'unknown-relation' });
+    }],
+    ['missing G10', (contract) => {
+      contract.rules = contract.rules.filter((rule) => rule.id !== 'G10');
+    }],
+    ['duplicate G1', (contract) => {
+      contract.rules.push(structuredClone(contract.rules.find((rule) => rule.id === 'G1')));
+    }],
+    ['mismatched G1 relation', (contract) => {
+      contract.rules.find((rule) => rule.id === 'G1').relation = 'every-role-must-apply';
+    }],
+  ];
+
+  for (const [label, mutate] of invalidRuleSets) {
+    const root = makeRepositoryCopy();
+    try {
+      updateContract(root, mutate);
+      const api = await runGateProof({ mode: 'check', root, now: FIXED_NOW });
+      assert.equal(api.exitCode, 2, label);
+      assert.equal(api.stopCondition, 'INVALID_INPUT', label);
+      assert.doesNotMatch(api.stdout, /No declared contract violation/, label);
+
+      const processResult = spawnSync(
+        process.execPath,
+        [path.join(root, 'scripts/gateproof/cli.mjs'), '--check'],
+        { cwd: root, encoding: 'utf8' },
+      );
+      assert.equal(processResult.status, 2, label);
+      assert.equal(processResult.stderr, '', label);
+      assert.equal(processResult.stdout, 'Stop condition: INVALID_INPUT\n', label);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test('partial declared mutation coverage exits 4 and process, JSON, Markdown, and stdout agree', async () => {
+  const root = makeRepositoryCopy();
+  const output = makeOutputDirs();
+  try {
+    const result = await runGateProof({
+      mode: 'audit',
+      root,
+      logsDir: output.logsDir,
+      reportsDir: output.reportsDir,
+      now: FIXED_NOW,
+      mutationSet: MUTATIONS.slice(0, -1),
+    });
+    assert.equal(result.exitCode, 4);
+    assert.equal(result.stopCondition, 'MUTATION_SURVIVED');
+    assert.equal(result.envelope.exit_code, 4);
+    assert.equal(result.envelope.outcome.status, 'failed');
+    assert.ok(result.envelope.outcome.failure_reasons.includes('INCOMPLETE_MUTATION_COVERAGE'));
+    assert.doesNotMatch(result.stdout, /No declared contract violation/);
+    assert.match(result.stdout, /Stop condition: MUTATION_SURVIVED/);
+    const stored = JSON.parse(fs.readFileSync(result.evidencePaths.jsonPath, 'utf8'));
+    const markdown = fs.readFileSync(result.evidencePaths.markdownPath, 'utf8');
+    assert.equal(stored.exit_code, 4);
+    assert.match(markdown, /Stop condition: `MUTATION_SURVIVED` \(exit 4\)/);
+    assert.doesNotMatch(markdown, /No declared contract violation/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(output.root, { recursive: true, force: true });
+  }
+});
+
+test('copied-root partial mutation catalog exits 4 at the process boundary', () => {
+  const root = makeRepositoryCopy();
+  try {
+    makeAuditDirs(root);
+    const cliPath = path.join(root, 'scripts/gateproof/cli.mjs');
+    const source = fs.readFileSync(cliPath, 'utf8');
+    const incomplete = source.replace(
+      '    const activeMutationSet = mutationSet ?? runtime.mutations.createMutations(contract);',
+      '    const activeMutationSet = (mutationSet ?? runtime.mutations.createMutations(contract)).slice(0, -1);',
+    );
+    assert.notEqual(incomplete, source, 'test setup must remove one declared mutation');
+    fs.writeFileSync(cliPath, incomplete);
+
+    const result = spawnSync(process.execPath, [path.join(root, 'scripts/gateproof/cli.mjs'), '--audit'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 4, result.stderr);
+    assert.match(result.stdout, /Stop condition: MUTATION_SURVIVED/);
+    assert.doesNotMatch(result.stdout, /No declared contract violation/);
+    const jsonPath = path.join(root, 'logs', fs.readdirSync(path.join(root, 'logs'))[0]);
+    const markdownPath = path.join(root, 'reports/generated', fs.readdirSync(path.join(root, 'reports/generated'))[0]);
+    const stored = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+    const markdown = fs.readFileSync(markdownPath, 'utf8');
+    assert.equal(stored.exit_code, 4);
+    assert.equal(stored.outcome.status, 'failed');
+    assert.match(markdown, /Stop condition: `MUTATION_SURVIVED` \(exit 4\)/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('runGateProof executes and fingerprints the supplied root scorer exactly like its process CLI', async () => {
+  const root = makeRepositoryCopy();
+  try {
+    const scorerPath = path.join(root, 'scripts/score/role-scorer-core.mjs');
+    const source = fs.readFileSync(scorerPath, 'utf8');
+    const faulty = source.replace(
+      '  const composite = voteSum * gateProduct;',
+      '  const composite = voteSum + gateProduct;',
+    );
+    assert.notEqual(faulty, source, 'test setup must alter the copied scorer');
+    fs.writeFileSync(scorerPath, faulty);
+
+    const api = await runGateProof({ mode: 'check', root, now: FIXED_NOW });
+    const processResult = spawnSync(process.execPath, [path.join(root, 'scripts/gateproof/cli.mjs'), '--check'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    const expectedFingerprint = fingerprintSourceSet(root, [
+      'scripts/gateproof/cli.mjs',
+      'scripts/score/role-scorer-core.mjs',
+    ]).fingerprint;
+
+    assert.equal(api.exitCode, 3);
+    assert.equal(processResult.status, 3, processResult.stderr);
+    assert.equal(api.sourceSets.production.fingerprint, expectedFingerprint);
+    assert.match(api.stdout, new RegExp(`Production fingerprint: ${expectedFingerprint.slice(0, 12)}`));
+    assert.match(processResult.stdout, new RegExp(`Production fingerprint: ${expectedFingerprint.slice(0, 12)}`));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('default-root API executes the default-root fingerprinted production source', async () => {
+  const result = await runGateProof({ mode: 'check', now: FIXED_NOW });
+  const expected = fingerprintSourceSet(REPOSITORY_ROOT, [
+    'scripts/gateproof/cli.mjs',
+    'scripts/score/role-scorer-core.mjs',
+  ]).fingerprint;
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.sourceSets.production.fingerprint, expected);
+});
+
+test('malformed copied-root contract is process-invalid without eager import output or files', () => {
+  const root = makeRepositoryCopy();
+  try {
+    const { logsDir, reportsDir } = makeAuditDirs(root);
+    fs.writeFileSync(path.join(root, 'recipes/contracts/role-scorer-gates.v1.json'), '{ malformed json');
+    for (const relativePath of ['scripts/gateproof/cli.mjs', 'scripts/gateproof/mutations.mjs']) {
+      const moduleUrl = pathToFileURL(path.join(root, relativePath)).href;
+      const imported = spawnSync(
+        process.execPath,
+        ['--input-type=module', '--eval', `await import(${JSON.stringify(moduleUrl)});`],
+        { cwd: root, encoding: 'utf8' },
+      );
+      assert.equal(imported.status, 0, `${relativePath}: ${imported.stderr}`);
+      assert.equal(imported.stdout, '', relativePath);
+      assert.equal(imported.stderr, '', relativePath);
+    }
+
+    const executed = spawnSync(process.execPath, [path.join(root, 'scripts/gateproof/cli.mjs'), '--audit'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    assert.equal(executed.status, 2);
+    assert.equal(executed.stdout, 'Stop condition: INVALID_INPUT\n');
+    assert.equal(executed.stderr, '');
+    assert.deepEqual(fs.readdirSync(logsDir), []);
+    assert.deepEqual(fs.readdirSync(reportsDir), []);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

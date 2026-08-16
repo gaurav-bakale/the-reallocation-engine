@@ -12,6 +12,19 @@ import {
   validateContract,
 } from './contract.mjs';
 
+const APPROVED_RELATIONS = {
+  G1: 'zero-gate-annihilation',
+  G2: 'vote-non-rescue',
+  G3: 'gate-monotonicity',
+  G4: 'gate-commutativity-for-arithmetic',
+  G5: 'role-permutation-independence',
+  G6: 'provenance-noninterference',
+  G7: 'override-isolation',
+  G8: 'fail-closed-evidence',
+  G9: 'trace-reconciliation',
+  G10: 'deterministic-decision-content',
+};
+
 const valid = {
   contract_id: 'role-scorer-hard-gates',
   contract_version: '1.0.0',
@@ -22,7 +35,12 @@ const valid = {
     liveness: { path: 'liveness.factor', min: 0, max: 1 },
     timeline: { path: 'timeline.factor', min: 0, max: 1 },
   },
-  rules: [{ id: 'G1', evidence_level: 'book-backed', relation: 'zero-gate-annihilation' }],
+  rules: Object.entries(APPROVED_RELATIONS).map(([id, relation]) => ({
+    id,
+    evidence_level: ['G5', 'G10'].includes(id) ? 'implementation-snapshot'
+      : ['G6', 'G8', 'G9'].includes(id) ? 'verified-data' : 'book-backed',
+    relation,
+  })),
   implementation_snapshot: {
     contract_version: '1.0.0',
     weights: { sponsorship: 0.35, fit: 0.30, role_quality: 0 },
@@ -50,6 +68,24 @@ test('contract reader rejects duplicate rule IDs, invalid domains, and unknown e
   assert.throws(() => validateContract({ ...valid, rules: [...valid.rules, { ...valid.rules[0] }] }), /duplicate rule id: G1/);
   assert.throws(() => validateContract({ ...valid, required_gates: { ...valid.required_gates, liveness: { ...valid.required_gates.liveness, min: 1, max: 0 } } }), /required_gates\.liveness: min must be <= max/);
   assert.throws(() => validateContract({ ...valid, rules: [{ ...valid.rules[0], evidence_level: 'invented' }] }), /rules\[0\]\.evidence_level: unknown evidence level: invented/);
+});
+
+test('contract reader requires the exact G1-G10 evaluator registry and approved relation names', () => {
+  const withoutG10 = { ...valid, rules: valid.rules.filter((rule) => rule.id !== 'G10') };
+  const withG11 = {
+    ...valid,
+    rules: [...valid.rules, { id: 'G11', evidence_level: 'book-backed', relation: 'unknown-relation' }],
+  };
+  const mismatchedRelation = {
+    ...valid,
+    rules: valid.rules.map((rule) => (
+      rule.id === 'G1' ? { ...rule, relation: 'every-role-must-apply' } : rule
+    )),
+  };
+
+  assert.throws(() => validateContract(withoutG10), /rules must declare exact evaluator registry G1-G10/);
+  assert.throws(() => validateContract(withG11), /rules must declare exact evaluator registry G1-G10/);
+  assert.throws(() => validateContract(mismatchedRelation), /G1 relation must be zero-gate-annihilation/);
 });
 
 test('contract reader rejects missing keys and accepts a complete contract', () => {
