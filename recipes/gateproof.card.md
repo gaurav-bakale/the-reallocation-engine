@@ -13,7 +13,7 @@ contract_version: 1.1.0
 
 GateProof is a local assurance check for the Reallocation Engine's production role scorer. It asks a narrow question: over a finite, recorded synthetic domain, did supplied liveness and visa-timeline factors remain hard gates under contract version `1.1.0`?
 
-The operator card is the human view of `recipes/gateproof.md`. The two files change together and remain `DRAFT`. The existing v1.0.0 evidence pair is historical; changed verifier sources and the v1.1.0 snapshot domain require a fresh prediction-locked audit and named-human review.
+The operator card is the human view of `recipes/gateproof.md`. The two files remain `DRAFT` with null `last_gate` and `attestation`. The v1.0.0 evidence pair remains immutable historical evidence. Run `20260816T154303.961Z-37ad6205-0ab68b72-b51c7c64` and its JSON/Markdown pair are complete, reconciled, and the current human-review candidate; machine review passed, while named-human adequacy attestation and external PR approval remain open.
 
 ## What It Verifies
 

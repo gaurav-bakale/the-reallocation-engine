@@ -4,7 +4,7 @@ status: active
 updated: 2026-08-16
 canonical: [SNICKERDOODLE.md, DOMAIN.md, AGENTS.md, outline.md, book.md, chapters/]
 next:
-  - "Commit a fresh GateProof v1.1 prediction, run and review a fresh stored audit, and keep its recipe/card DRAFT until a named-human adequacy attestation exists"
+  - "Complete named-human adequacy review of GateProof v1.1 run 20260816T154303.961Z-37ad6205-0ab68b72-b51c7c64; keep its recipe/card DRAFT until attestation and obtain approval before any external PR"
   - "Attest adequacy of the honest run (review reports/generated/oferta-2026-06-14.md) to promote `oferta` past DRAFT (gap #4)"
   - "Confirm the scorer [VERIFY] defaults (role_quality weight, Consider-band floor) vs docs/search-profile-design.md"
 blocked_by: null
@@ -17,7 +17,7 @@ _Read this first for current state._ `DOMAIN.md` = what the repo **is**; `logs/R
 ## Where things stand
 - **Manuscript:** 21 chapter files drafted (`chapters/00`–`99`), introduction through back matter.
 - **Pipeline (runnable today):** SEC Form D, BLS/O*NET extracts, ATS scan/liveness, resumes → PDF, the Ch.11 Bayesian role scorer (`npm run score`), plus `npm run doctor` and `npm run verify`.
-- **GateProof (v1.1 implemented, fresh review still gated):** `npm run gateproof` is the no-write hard-gate contract check; `npm run gateproof:audit` is the evidence-writing mutation challenge. The first v1.0.0 evidence pair is immutable historical evidence, but the verifier sources and snapshot domain changed afterward. A fresh committed prediction, fresh audit pair, and named-human review are required. The recipe/card remain `DRAFT` with null lifecycle gates.
+- **GateProof (v1.1 machine review passed; human gate open):** `npm run gateproof` is the no-write hard-gate contract check; `npm run gateproof:audit` is the evidence-writing mutation challenge. Run `20260816T154303.961Z-37ad6205-0ab68b72-b51c7c64` and its JSON/Markdown pair are complete, reconciled, and the current human-review candidate. The first v1.0.0 evidence pair remains immutable historical evidence. Named-human adequacy attestation and external PR approval remain open; the recipe/card remain `DRAFT` with null lifecycle gates.
 - **Context architecture:** root `AGENTS.md`/`CLAUDE.md` compile from `instructions/` modules; `.claude/` hooks (archive-guard + conformance) and a CI drift-guard are in place.
 - **Data:** full SEC/BLS datasets are gitignored; small samples are shipped — see `DATA.md`.
 - **Recipes:** the doctor reports 47 tracked Markdown recipe surfaces with lifecycle frontmatter: 46 `DRAFT` and 1 `RUNNABLE-SAMPLE`. The GateProof recipe and card are both `DRAFT`.
@@ -25,7 +25,7 @@ _Read this first for current state._ `DOMAIN.md` = what the repo **is**; `logs/R
 ## The one thing that matters next
 **Attest the honest run (gap #4).** The first gated, logged run is done — `oferta` (Ch.11 scorer) ran clean in sample mode and reproduces the book (see `reports/generated/oferta-2026-06-14.md`). The only thing left is *your* adequacy attestation, which promotes `oferta` past `DRAFT`.
 
-For GateProof, the next gate is earlier: commit a new prediction for v1.1, execute the stored audit command once, read and reconcile its fresh JSON/Markdown pair, deliberately exercise a named break, and obtain named-human review. The historical v1.0.0 pair cannot attest the changed verifier. Implementation alone is not evidence of adequacy.
+For GateProof, the prediction-locked v1.1 audit, evidence reconciliation, deliberate mutation challenge, and machine review are complete for run `20260816T154303.961Z-37ad6205-0ab68b72-b51c7c64`. The next gate is named-human adequacy review and attestation; external PR approval is a separate later gate. The historical v1.0.0 pair remains immutable but cannot attest the changed verifier.
 
 ## Open questions / decisions pending
 - **Run-envelope schema** — defined in `recipes/pipeline.md` (worked sample: `data/examples/run-envelope.json`). The remaining step is wiring the Ch.7–10 feeds to *emit* it, tied to the honest run.
