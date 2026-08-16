@@ -26,6 +26,62 @@ function stableSort(items) {
   });
 }
 
+function changedFields(left, right, prefix = '') {
+  if (Object.is(left, right)) return [];
+  if (Array.isArray(left) && Array.isArray(right)) {
+    const changes = [];
+    const length = Math.max(left.length, right.length);
+    for (let index = 0; index < length; index += 1) {
+      changes.push(...changedFields(left[index], right[index], `${prefix}[${index}]`));
+    }
+    return changes;
+  }
+  if (isPlainObject(left) && isPlainObject(right)) {
+    const changes = [];
+    for (const key of [...new Set([...Object.keys(left), ...Object.keys(right)])].sort()) {
+      if (key === 'role_id') continue;
+      changes.push(...changedFields(left[key], right[key], prefix ? `${prefix}.${key}` : key));
+    }
+    return changes;
+  }
+  return [{ path: prefix || '$', before: left, after: right }];
+}
+
+function roleIds(value) {
+  if (Array.isArray(value)) return value.flatMap(roleIds);
+  if (!isPlainObject(value)) return [];
+  return typeof value.role_id === 'string' && value.role_id.trim() ? [value.role_id] : [];
+}
+
+function annotateViolations(violations, cases, contract) {
+  const pairs = new Map(cases.pairs.map((pair) => [pair.pair_id, pair]));
+  const baseRoles = new Map(cases.base.map((role) => [role.role_id, role]));
+  const declaredDomain = cases.definition?.fixture_domain ?? contract.fixture_domain;
+  const boundaryNumbers = new Set([
+    contract.implementation_snapshot.apply_threshold,
+    contract.implementation_snapshot.consider_floor,
+    contract.implementation_snapshot.gate_zero,
+    ...Object.values(contract.required_gates).flatMap(({ min, max }) => [min, max]),
+  ]);
+  return violations.map((violation) => {
+    const pair = pairs.get(violation.case_id);
+    const baseRoleId = violation.rule_id === 'G9' ? violation.case_id.slice(3) : null;
+    const baseRole = baseRoleId ? baseRoles.get(baseRoleId) : null;
+    const identifiers = [...new Set(roleIds(pair?.base ?? baseRole))].sort();
+    const changes = pair ? changedFields(pair.base, pair.transformed) : [];
+    const isBoundary = identifiers.some((roleId) => roleId.startsWith('boundary-'))
+      || changes.some(({ after }) => typeof after === 'number' && boundaryNumbers.has(after));
+    return {
+      ...violation,
+      changed_field_count: changes.length,
+      fixture_class: identifiers.some((roleId) => roleId.startsWith('named-')) ? 'named' : 'generated',
+      value_class: isBoundary ? 'boundary' : 'interior',
+      role_id: identifiers[0] ?? violation.case_id,
+      declared_domain: declaredDomain,
+    };
+  });
+}
+
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -453,7 +509,7 @@ export function evaluateAdapter({ contract, adapter, cases }) {
   return {
     adapter_id: adapter.adapter_id || adapter.name || 'anonymous-adapter',
     observations: stableSort(observations),
-    violations: stableSort(violations),
+    violations: stableSort(annotateViolations(violations, cases, contract)),
     validation_observations: stableSort(validationObservations),
   };
 }

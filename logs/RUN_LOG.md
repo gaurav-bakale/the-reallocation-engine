@@ -222,3 +222,12 @@ private emails, or sensitive application notes.
 - **Commands:** `node --test scripts/gateproof/invariants.test.mjs scripts/score/role-scorer.test.mjs`; `node scripts/conformance.mjs scripts/gateproof scripts/score`; `git diff --check`.
 - **Result:** 49/49 focused tests passed; 11/11 files conformed; diff check clean. Prior G1–G10 repairs, independent fake adapters, G4 composite-only behavior, and Task 3 scorer tests remain intact.
 - **Open:** machine evidence remains bounded to the declared synthetic domain; human adequacy and Task 5 mutation challenge remain separate gates.
+
+## 2026-08-16 — GateProof Task 5 mutation challenge
+
+- **Scope:** synthetic GateProof v1 fixtures only; no network, credentials, private ATS data, or real applicant data.
+- **TDD red:** the initial challenge test failed with the expected `ERR_MODULE_NOT_FOUND` for `scripts/gateproof/mutations.mjs`. After the seven declarations and canonical selector passed, the pass-through survivor test failed because the runner did not yet accept an injected mutation set; the minimum injection seam made that test green.
+- **Artifacts:** added seven isolated faulty adapters and the mutation runner in `scripts/gateproof/mutations.mjs`; added mutation, ordering, and survivor tests; enriched invariant violations with finite-domain counterexample metadata without changing adapter output validation.
+- **Commands:** focused mutation/invariant test; final four-file repository JS test suite; `node scripts/conformance.mjs scripts/gateproof scripts/score`; import-boundary `rg` checks; `git diff --check`.
+- **Result:** 32/32 focused tests and 60/60 final repository JS tests passed. All seven declared mutations were observed killed by their targeted rule; an injected production pass-through was observed survived. All 13 GateProof/scorer JS/JSON files conformed, the diff check was clean, no production scorer imported the mutation module, and the mutation module imported no production scorer function.
+- **Open:** counterexamples are canonical only within the declared `gateproof-v1` finite domain; this is not a claim of global minimality or human adequacy. Contract snapshot fields marked unsettled remain unsettled.
