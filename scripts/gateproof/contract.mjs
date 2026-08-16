@@ -31,17 +31,23 @@ const LINKED_ARTIFACT_KEYS = new Set(['recipe', 'card']);
 const WEIGHT_KEYS = new Set(['sponsorship', 'fit', 'role_quality']);
 const REQUIRED_TOP_LEVEL_KEYS = [...TOP_LEVEL_KEYS];
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const APPROVED_RELATIONS = new Map([
-  ['G1', 'zero-gate-annihilation'],
-  ['G2', 'vote-non-rescue'],
-  ['G3', 'gate-monotonicity'],
-  ['G4', 'gate-commutativity-for-arithmetic'],
-  ['G5', 'role-permutation-independence'],
-  ['G6', 'provenance-noninterference'],
-  ['G7', 'override-isolation'],
-  ['G8', 'fail-closed-evidence'],
-  ['G9', 'trace-reconciliation'],
-  ['G10', 'deterministic-decision-content'],
+const APPROVED_ALLOWED_SOURCES = Object.freeze(['record', 'model-judgment', 'your-input']);
+const APPROVED_RECOMMENDATION_ORDER = Object.freeze({ Skip: 0, Consider: 1, Apply: 2 });
+const APPROVED_GATES = Object.freeze({
+  liveness: Object.freeze({ path: 'liveness.factor', min: 0, max: 1 }),
+  timeline: Object.freeze({ path: 'timeline.factor', min: 0, max: 1 }),
+});
+const APPROVED_RULES = new Map([
+  ['G1', Object.freeze({ evidence_level: 'book-backed', relation: 'zero-gate-annihilation' })],
+  ['G2', Object.freeze({ evidence_level: 'book-backed', relation: 'vote-non-rescue' })],
+  ['G3', Object.freeze({ evidence_level: 'book-backed', relation: 'gate-monotonicity' })],
+  ['G4', Object.freeze({ evidence_level: 'book-backed', relation: 'gate-commutativity-for-arithmetic' })],
+  ['G5', Object.freeze({ evidence_level: 'implementation-snapshot', relation: 'role-permutation-independence' })],
+  ['G6', Object.freeze({ evidence_level: 'verified-data', relation: 'provenance-noninterference' })],
+  ['G7', Object.freeze({ evidence_level: 'book-backed', relation: 'override-isolation' })],
+  ['G8', Object.freeze({ evidence_level: 'verified-data', relation: 'fail-closed-evidence' })],
+  ['G9', Object.freeze({ evidence_level: 'verified-data', relation: 'trace-reconciliation' })],
+  ['G10', Object.freeze({ evidence_level: 'implementation-snapshot', relation: 'deterministic-decision-content' })],
 ]);
 
 function fail(message) {
@@ -100,6 +106,9 @@ function validateRequiredGates(value) {
     requireFiniteNumber(gate.min, `${label}.min`);
     requireFiniteNumber(gate.max, `${label}.max`);
     if (gate.min > gate.max) fail(`${label}: min must be <= max`);
+    const approved = APPROVED_GATES[name];
+    if (gate.path !== approved.path) fail(`${label}.path must be ${approved.path}`);
+    if (gate.min !== approved.min || gate.max !== approved.max) fail(`${label} must use range [0, 1]`);
   }
 }
 
@@ -111,8 +120,8 @@ function validateRecommendationOrder(value) {
   for (const name of expected) {
     if (!Number.isInteger(value[name])) fail(`recommendation_order.${name} must be an integer`);
   }
-  if (!(value.Skip < value.Consider && value.Consider < value.Apply)) {
-    fail('recommendation_order must order Skip < Consider < Apply');
+  if (expected.some((name) => value[name] !== APPROVED_RECOMMENDATION_ORDER[name])) {
+    fail('recommendation_order must exactly match Skip=0, Consider=1, Apply=2');
   }
 }
 
@@ -133,13 +142,16 @@ function validateRules(value) {
       fail(`${label}.evidence_level: unknown evidence level: ${rule.evidence_level}`);
     }
   });
-  if (identifiers.size !== APPROVED_RELATIONS.size
-    || [...identifiers].some((identifier) => !APPROVED_RELATIONS.has(identifier))) {
+  if (identifiers.size !== APPROVED_RULES.size
+    || [...identifiers].some((identifier) => !APPROVED_RULES.has(identifier))) {
     fail('rules must declare exact evaluator registry G1-G10');
   }
   for (const rule of value) {
-    const approvedRelation = APPROVED_RELATIONS.get(rule.id);
-    if (rule.relation !== approvedRelation) fail(`${rule.id} relation must be ${approvedRelation}`);
+    const approved = APPROVED_RULES.get(rule.id);
+    if (rule.relation !== approved.relation) fail(`${rule.id} relation must be ${approved.relation}`);
+    if (rule.evidence_level !== approved.evidence_level) {
+      fail(`${rule.id} evidence_level must be ${approved.evidence_level}`);
+    }
   }
 }
 
@@ -199,6 +211,10 @@ export function validateContract(value) {
   requireString(value.contract_version, 'contract_version');
   requireString(value.fixture_domain, 'fixture_domain');
   uniqueStrings(value.allowed_sources, 'allowed_sources');
+  if (value.allowed_sources.length !== APPROVED_ALLOWED_SOURCES.length
+    || value.allowed_sources.some((source, index) => source !== APPROVED_ALLOWED_SOURCES[index])) {
+    fail('allowed_sources must exactly match record, model-judgment, your-input');
+  }
   for (const source of value.allowed_sources) {
     if (!PROVENANCE_LABELS.has(source)) fail(`allowed_sources: unknown source label: ${source}`);
   }

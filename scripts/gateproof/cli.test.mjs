@@ -296,6 +296,30 @@ test('unsupported or mismatched contract rules exit 2 through API and process CL
     ['mismatched G1 relation', (contract) => {
       contract.rules.find((rule) => rule.id === 'G1').relation = 'every-role-must-apply';
     }],
+    ['liveness points at timeline', (contract) => {
+      contract.required_gates.liveness.path = 'timeline.factor';
+    }],
+    ['liveness range expands above one', (contract) => {
+      contract.required_gates.liveness.max = 2;
+    }],
+    ['G5 evidence is relabeled', (contract) => {
+      contract.rules.find((rule) => rule.id === 'G5').evidence_level = 'book-backed';
+    }],
+    ['allowed source registry is missing a label', (contract) => {
+      contract.allowed_sources.pop();
+    }],
+    ['allowed source registry duplicates a label', (contract) => {
+      contract.allowed_sources.push('record');
+    }],
+    ['allowed source registry changes a label', (contract) => {
+      contract.allowed_sources[0] = 'archive';
+    }],
+    ['allowed source registry changes order', (contract) => {
+      contract.allowed_sources.reverse();
+    }],
+    ['recommendation registry changes order values', (contract) => {
+      contract.recommendation_order = { Skip: 1, Consider: 2, Apply: 3 };
+    }],
   ];
 
   for (const [label, mutate] of invalidRuleSets) {
@@ -318,6 +342,23 @@ test('unsupported or mismatched contract rules exit 2 through API and process CL
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  }
+});
+
+test('runGateProof returns INVALID_INPUT for null/non-object options and invalid roots', async () => {
+  const invalidOptions = [null, 7, 'check', []];
+  for (const options of invalidOptions) {
+    const result = await runGateProof(options);
+    assert.equal(result.exitCode, 2, `options: ${JSON.stringify(options)}`);
+    assert.equal(result.stopCondition, 'INVALID_INPUT');
+    assert.equal(result.stdout, 'Stop condition: INVALID_INPUT\n');
+  }
+
+  for (const root of [null, 7, '   ']) {
+    const result = await runGateProof({ mode: 'check', root });
+    assert.equal(result.exitCode, 2, `root: ${JSON.stringify(root)}`);
+    assert.equal(result.stopCondition, 'INVALID_INPUT');
+    assert.equal(result.stdout, 'Stop condition: INVALID_INPUT\n');
   }
 });
 
@@ -412,6 +453,75 @@ test('runGateProof executes and fingerprints the supplied root scorer exactly li
     assert.match(processResult.stdout, new RegExp(`Production fingerprint: ${expectedFingerprint.slice(0, 12)}`));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a now callback that replaces the scorer exits 6 without clean output or evidence files', async () => {
+  const root = makeRepositoryCopy();
+  const output = makeOutputDirs();
+  try {
+    const scorerPath = path.join(root, 'scripts/score/role-scorer-core.mjs');
+    const source = fs.readFileSync(scorerPath, 'utf8');
+    const faulty = source.replace(
+      '  const composite = voteSum * gateProduct;',
+      '  const composite = voteSum + gateProduct;',
+    );
+    assert.notEqual(faulty, source, 'test setup must alter the copied scorer');
+
+    const result = await runGateProof({
+      mode: 'audit',
+      root,
+      logsDir: output.logsDir,
+      reportsDir: output.reportsDir,
+      now: () => {
+        fs.writeFileSync(scorerPath, faulty);
+        return FIXED_NOW;
+      },
+    });
+
+    assert.equal(result.exitCode, 6);
+    assert.equal(result.stopCondition, 'HARNESS_ERROR');
+    assert.doesNotMatch(result.stdout, /No declared contract violation/);
+    assert.deepEqual(fs.readdirSync(output.logsDir), []);
+    assert.deepEqual(fs.readdirSync(output.reportsDir), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(output.root, { recursive: true, force: true });
+  }
+});
+
+test('a post-load adapter source mutation exits 6 without clean output or evidence files', async () => {
+  const root = makeRepositoryCopy();
+  const output = makeOutputDirs();
+  let mutated = false;
+  try {
+    const mutationPath = path.join(root, 'scripts/gateproof/mutations.mjs');
+    const mutatingAdapter = (input) => {
+      if (!mutated) {
+        fs.appendFileSync(mutationPath, '\n// synthetic post-load mutation probe\n');
+        mutated = true;
+      }
+      return productionAdapter(input);
+    };
+    mutatingAdapter.adapter_id = 'post-load-source-mutation-probe';
+
+    const result = await runGateProof({
+      mode: 'audit',
+      root,
+      logsDir: output.logsDir,
+      reportsDir: output.reportsDir,
+      now: FIXED_NOW,
+      adapter: mutatingAdapter,
+    });
+
+    assert.equal(result.exitCode, 6);
+    assert.equal(result.stopCondition, 'HARNESS_ERROR');
+    assert.doesNotMatch(result.stdout, /No declared contract violation/);
+    assert.deepEqual(fs.readdirSync(output.logsDir), []);
+    assert.deepEqual(fs.readdirSync(output.reportsDir), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(output.root, { recursive: true, force: true });
   }
 });
 

@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -73,10 +74,76 @@ function fileSha256(filePath) {
   return createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 }
 
-async function importRootModule(root, relativePath) {
+function canonicalSourceJson(value) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) return `[${value.map(canonicalSourceJson).join(',')}]`;
+  return `{${Object.keys(value).sort().map((key) => (
+    `${JSON.stringify(key)}:${canonicalSourceJson(value[key])}`
+  )).join(',')}}`;
+}
+
+function sourceSetSnapshot(root, paths) {
+  const files = paths.map((relativePath) => ({
+    path: relativePath,
+    sha256: fileSha256(path.resolve(root, relativePath)),
+  })).sort((left, right) => Buffer.compare(Buffer.from(left.path, 'utf8'), Buffer.from(right.path, 'utf8')));
+  return {
+    files,
+    fingerprint: createHash('sha256').update(canonicalSourceJson(files)).digest('hex'),
+  };
+}
+
+function captureSourceSets(root) {
+  return {
+    production: sourceSetSnapshot(root, PRODUCTION_SOURCE_PATHS),
+    verifier: sourceSetSnapshot(root, VERIFIER_SOURCE_PATHS),
+  };
+}
+
+function sourceChanged(cause) {
+  const error = new Error('GateProof source changed during the run', { cause });
+  error.code = 'SOURCE_SNAPSHOT_CHANGED';
+  return error;
+}
+
+function assertSourceSetsUnchanged(root, expected) {
+  let observed;
+  try {
+    observed = captureSourceSets(root);
+  } catch (error) {
+    throw sourceChanged(error);
+  }
+  if (canonicalSourceJson(observed) !== canonicalSourceJson(expected)) {
+    throw sourceChanged();
+  }
+}
+
+function sourceHash(sourceSets, relativePath) {
+  const member = [...sourceSets.production.files, ...sourceSets.verifier.files]
+    .find((file) => file.path === relativePath);
+  if (!member) throw new Error(`source path was not captured: ${relativePath}`);
+  return member.sha256;
+}
+
+function invokeWithSourceCheck(root, sourceSets, operation) {
+  let result;
+  let operationError;
+  try {
+    result = operation();
+  } catch (error) {
+    operationError = error;
+  }
+  assertSourceSetsUnchanged(root, sourceSets);
+  if (operationError) throw operationError;
+  return result;
+}
+
+async function importRootModule(root, relativePath, sourceSets) {
   const absolute = path.resolve(root, relativePath);
   const moduleUrl = pathToFileURL(absolute);
-  moduleUrl.searchParams.set('gateproof_sha256', fileSha256(absolute));
+  moduleUrl.searchParams.set('gateproof_sha256', sourceHash(sourceSets, relativePath));
   return import(moduleUrl.href);
 }
 
@@ -90,32 +157,34 @@ function assertRootCliMatches(root) {
   }
 }
 
-async function loadContractRuntime(root) {
-  assertRootCliMatches(root);
+async function loadContractRuntime(root, sourceSets) {
   let parsed;
   try {
     parsed = JSON.parse(fs.readFileSync(path.join(root, CONTRACT_PATH), 'utf8'));
   } catch (error) {
     throw invalidInput(error);
   }
-  const contractApi = await importRootModule(root, 'scripts/gateproof/contract.mjs');
+  const contractApi = await importRootModule(root, 'scripts/gateproof/contract.mjs', sourceSets);
+  assertSourceSetsUnchanged(root, sourceSets);
   let contract;
   try {
     contract = contractApi.validateContract(parsed);
   } catch (error) {
     throw invalidInput(error);
   }
-  return { contract, contractApi };
+  return { contract, contractApi, sourceSets };
 }
 
 async function loadRootRuntime(root, contractRuntime) {
+  const { sourceSets } = contractRuntime;
   const [audit, cases, invariants, mutations, core] = await Promise.all([
-    importRootModule(root, 'scripts/gateproof/audit.mjs'),
-    importRootModule(root, 'scripts/gateproof/cases.mjs'),
-    importRootModule(root, 'scripts/gateproof/invariants.mjs'),
-    importRootModule(root, 'scripts/gateproof/mutations.mjs'),
-    importRootModule(root, 'scripts/score/role-scorer-core.mjs'),
+    importRootModule(root, 'scripts/gateproof/audit.mjs', sourceSets),
+    importRootModule(root, 'scripts/gateproof/cases.mjs', sourceSets),
+    importRootModule(root, 'scripts/gateproof/invariants.mjs', sourceSets),
+    importRootModule(root, 'scripts/gateproof/mutations.mjs', sourceSets),
+    importRootModule(root, 'scripts/score/role-scorer-core.mjs', sourceSets),
   ]);
+  assertSourceSetsUnchanged(root, sourceSets);
   return { ...contractRuntime, audit, cases, invariants, mutations, core };
 }
 
@@ -226,22 +295,30 @@ function auditExitFromEvidence(envelope) {
 }
 
 /** Run GateProof with API-only dependency injection and no ambient output writes in check mode. */
-export async function runGateProof({
-  mode,
-  root = DEFAULT_ROOT,
-  logsDir = path.join(root, 'logs'),
-  reportsDir = path.join(root, 'reports/generated'),
-  now = undefined,
-  adapter = undefined,
-  mutationSet = undefined,
-} = {}) {
+export async function runGateProof(options = {}) {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    return stopped(EXIT_CODES.INVALID_INPUT);
+  }
+  const {
+    mode,
+    now = undefined,
+    adapter = undefined,
+    mutationSet = undefined,
+  } = options;
+  const root = options.root === undefined ? DEFAULT_ROOT : options.root;
   if (!isValidMode(mode) || typeof root !== 'string' || !root.trim()) {
     return stopped(EXIT_CODES.INVALID_INPUT);
   }
+  const logsDir = options.logsDir === undefined ? path.join(root, 'logs') : options.logsDir;
+  const reportsDir = options.reportsDir === undefined
+    ? path.join(root, 'reports/generated')
+    : options.reportsDir;
 
   let contractRuntime;
   try {
-    contractRuntime = await loadContractRuntime(root);
+    assertRootCliMatches(root);
+    const sourceSets = captureSourceSets(root);
+    contractRuntime = await loadContractRuntime(root, sourceSets);
   } catch (error) {
     return stopped(error?.code === 'INVALID_INPUT'
       ? EXIT_CODES.INVALID_INPUT
@@ -255,35 +332,36 @@ export async function runGateProof({
     return stopped(EXIT_CODES.HARNESS_ERROR, { error });
   }
 
-  const { contract, contractApi } = runtime;
+  const { contract, contractApi, sourceSets } = runtime;
   let timestamp;
   let cases;
   try {
-    timestamp = timestampFrom(now);
-    cases = runtime.cases.generateCases(contract);
+    timestamp = invokeWithSourceCheck(root, sourceSets, () => timestampFrom(now));
+    cases = invokeWithSourceCheck(root, sourceSets, () => runtime.cases.generateCases(contract));
   } catch (error) {
-    return stopped(EXIT_CODES.INVALID_INPUT, { error });
+    return stopped(error?.code === 'SOURCE_SNAPSHOT_CHANGED'
+      ? EXIT_CODES.HARNESS_ERROR
+      : EXIT_CODES.INVALID_INPUT, { error });
   }
 
   let links;
   let drift;
   try {
     links = linkedVersions(root, contract, cases.definition.fixture_domain);
-    drift = contractApi.checkDrift(contract, implementationDescriptor(runtime.core), links.versions);
+    drift = invokeWithSourceCheck(root, sourceSets, () => (
+      contractApi.checkDrift(contract, implementationDescriptor(runtime.core), links.versions)
+    ));
   } catch (error) {
     return stopped(EXIT_CODES.HARNESS_ERROR, { error });
   }
   if (!drift.ok) return stopped(EXIT_CODES.CONTRACT_DRIFT, { contract, drift });
 
-  let sourceSets;
   let evaluation;
   try {
-    sourceSets = {
-      production: contractApi.fingerprintSourceSet(root, PRODUCTION_SOURCE_PATHS),
-      verifier: contractApi.fingerprintSourceSet(root, VERIFIER_SOURCE_PATHS),
-    };
     const activeAdapter = adapter ?? productionAdapter(runtime.core);
-    evaluation = runtime.invariants.evaluateAdapter({ contract, cases, adapter: activeAdapter });
+    evaluation = invokeWithSourceCheck(root, sourceSets, () => (
+      runtime.invariants.evaluateAdapter({ contract, cases, adapter: activeAdapter })
+    ));
   } catch (error) {
     return stopped(EXIT_CODES.HARNESS_ERROR, { contract, drift, error });
   }
@@ -312,11 +390,13 @@ export async function runGateProof({
   let mutationResults;
   try {
     const activeMutationSet = mutationSet ?? runtime.mutations.createMutations(contract);
-    mutationResults = runtime.mutations.runMutationChallenge({
-      contract,
-      cases,
-      mutations: activeMutationSet,
-    });
+    mutationResults = invokeWithSourceCheck(root, sourceSets, () => (
+      runtime.mutations.runMutationChallenge({
+        contract,
+        cases,
+        mutations: activeMutationSet,
+      })
+    ));
   } catch (error) {
     return stopped(EXIT_CODES.HARNESS_ERROR, { contract, drift, evaluation, sourceSets, error });
   }
@@ -348,21 +428,22 @@ export async function runGateProof({
       untested_areas: [],
       trace_tolerance: TRACE_TOLERANCE,
     };
-    envelope = runtime.audit.buildEvidence({
+    envelope = invokeWithSourceCheck(root, sourceSets, () => runtime.audit.buildEvidence({
       ...context,
       stop_condition: 'NO_DECLARED_VIOLATION_OBSERVED',
       exit_code: EXIT_CODES.NO_DECLARED_VIOLATION_OBSERVED,
-    });
+    }));
     const derivedExitCode = auditExitFromEvidence(envelope);
     const derivedStopCondition = Object.keys(EXIT_CODES)
       .find((key) => EXIT_CODES[key] === derivedExitCode);
     if (derivedExitCode !== EXIT_CODES.NO_DECLARED_VIOLATION_OBSERVED) {
-      envelope = runtime.audit.buildEvidence({
+      envelope = invokeWithSourceCheck(root, sourceSets, () => runtime.audit.buildEvidence({
         ...context,
         stop_condition: derivedStopCondition,
         exit_code: derivedExitCode,
-      });
+      }));
     }
+    assertSourceSetsUnchanged(root, sourceSets);
     evidencePaths = runtime.audit.writeEvidencePair(envelope, { logsDir, reportsDir });
   } catch (error) {
     return stopped(EXIT_CODES.HARNESS_ERROR, {

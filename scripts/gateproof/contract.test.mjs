@@ -12,17 +12,17 @@ import {
   validateContract,
 } from './contract.mjs';
 
-const APPROVED_RELATIONS = {
-  G1: 'zero-gate-annihilation',
-  G2: 'vote-non-rescue',
-  G3: 'gate-monotonicity',
-  G4: 'gate-commutativity-for-arithmetic',
-  G5: 'role-permutation-independence',
-  G6: 'provenance-noninterference',
-  G7: 'override-isolation',
-  G8: 'fail-closed-evidence',
-  G9: 'trace-reconciliation',
-  G10: 'deterministic-decision-content',
+const APPROVED_RULES = {
+  G1: ['book-backed', 'zero-gate-annihilation'],
+  G2: ['book-backed', 'vote-non-rescue'],
+  G3: ['book-backed', 'gate-monotonicity'],
+  G4: ['book-backed', 'gate-commutativity-for-arithmetic'],
+  G5: ['implementation-snapshot', 'role-permutation-independence'],
+  G6: ['verified-data', 'provenance-noninterference'],
+  G7: ['book-backed', 'override-isolation'],
+  G8: ['verified-data', 'fail-closed-evidence'],
+  G9: ['verified-data', 'trace-reconciliation'],
+  G10: ['implementation-snapshot', 'deterministic-decision-content'],
 };
 
 const valid = {
@@ -35,10 +35,9 @@ const valid = {
     liveness: { path: 'liveness.factor', min: 0, max: 1 },
     timeline: { path: 'timeline.factor', min: 0, max: 1 },
   },
-  rules: Object.entries(APPROVED_RELATIONS).map(([id, relation]) => ({
+  rules: Object.entries(APPROVED_RULES).map(([id, [evidence_level, relation]]) => ({
     id,
-    evidence_level: ['G5', 'G10'].includes(id) ? 'implementation-snapshot'
-      : ['G6', 'G8', 'G9'].includes(id) ? 'verified-data' : 'book-backed',
+    evidence_level,
     relation,
   })),
   implementation_snapshot: {
@@ -86,6 +85,34 @@ test('contract reader requires the exact G1-G10 evaluator registry and approved 
   assert.throws(() => validateContract(withoutG10), /rules must declare exact evaluator registry G1-G10/);
   assert.throws(() => validateContract(withG11), /rules must declare exact evaluator registry G1-G10/);
   assert.throws(() => validateContract(mismatchedRelation), /G1 relation must be zero-gate-annihilation/);
+});
+
+test('contract v1 rejects semantic changes to hardcoded gates and rule evidence levels', () => {
+  const livenessUsesTimeline = structuredClone(valid);
+  livenessUsesTimeline.required_gates.liveness.path = 'timeline.factor';
+  const expandedRange = structuredClone(valid);
+  expandedRange.required_gates.liveness.max = 2;
+  const relabeledG5 = structuredClone(valid);
+  relabeledG5.rules.find((rule) => rule.id === 'G5').evidence_level = 'book-backed';
+
+  assert.throws(() => validateContract(livenessUsesTimeline), /required_gates\.liveness\.path must be liveness\.factor/);
+  assert.throws(() => validateContract(expandedRange), /required_gates\.liveness must use range \[0, 1\]/);
+  assert.throws(() => validateContract(relabeledG5), /G5 evidence_level must be implementation-snapshot/);
+});
+
+test('contract v1 rejects missing, duplicate, reordered, or changed fixed label registries', () => {
+  const missingSource = { ...valid, allowed_sources: valid.allowed_sources.slice(0, -1) };
+  const duplicateSource = { ...valid, allowed_sources: [...valid.allowed_sources, 'record'] };
+  const reorderedSources = { ...valid, allowed_sources: [...valid.allowed_sources].reverse() };
+  const changedRecommendationOrder = {
+    ...valid,
+    recommendation_order: { Skip: 1, Consider: 2, Apply: 3 },
+  };
+
+  assert.throws(() => validateContract(missingSource), /allowed_sources must exactly match/);
+  assert.throws(() => validateContract(duplicateSource), /allowed_sources must not contain duplicates: record/);
+  assert.throws(() => validateContract(reorderedSources), /allowed_sources must exactly match/);
+  assert.throws(() => validateContract(changedRecommendationOrder), /recommendation_order must exactly match/);
 });
 
 test('contract reader rejects missing keys and accepts a complete contract', () => {
