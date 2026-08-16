@@ -1,4 +1,4 @@
-import { canonicalJson, validateContract } from './contract.mjs';
+import { canonicalJson, compareUtf8, validateContract } from './contract.mjs';
 
 const TRACE_TOLERANCE = 0.0001;
 const TRANSIENT_KEYS = new Set([
@@ -22,7 +22,7 @@ function stableSort(items) {
   return items.sort((left, right) => {
     const ruleDifference = ruleNumber(left.rule_id) - ruleNumber(right.rule_id);
     if (ruleDifference) return ruleDifference;
-    return canonicalJson(left).localeCompare(canonicalJson(right));
+    return compareUtf8(canonicalJson(left), canonicalJson(right));
   });
 }
 

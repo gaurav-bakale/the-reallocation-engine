@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -164,6 +165,11 @@ export function sha256(value) {
   return createHash('sha256').update(source).digest('hex');
 }
 
+/** Compare text by raw UTF-8 bytes so canonical ordering never depends on process locale. */
+export function compareUtf8(left, right) {
+  return Buffer.compare(Buffer.from(String(left), 'utf8'), Buffer.from(String(right), 'utf8'));
+}
+
 /** Validate and return a normative GateProof contract without adding defaults. */
 export function validateContract(value) {
   requireObject(value, 'contract');
@@ -214,7 +220,7 @@ export function fingerprintSourceSet(root, paths) {
     if (path.relative(rootPath, absolute).startsWith('..')) fail(`source path escapes root: ${entry}`);
     if (!fs.statSync(absolute).isFile()) fail(`source path is not a file: ${entry}`);
     return { path: normalized, sha256: sha256(fs.readFileSync(absolute, 'utf8')) };
-  }).sort((left, right) => left.path.localeCompare(right.path));
+  }).sort((left, right) => compareUtf8(left.path, right.path));
   if (files.length !== paths.length) fail('paths must not contain duplicates');
   return { files, fingerprint: sha256(files) };
 }

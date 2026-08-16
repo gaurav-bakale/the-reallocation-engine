@@ -1,5 +1,5 @@
 import { evaluateAdapter } from './invariants.mjs';
-import { loadContract } from './contract.mjs';
+import { compareUtf8, loadContract } from './contract.mjs';
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -306,9 +306,9 @@ export function selectCanonicalCounterexample(violations) {
     (left.changed_field_count ?? Number.MAX_SAFE_INTEGER) - (right.changed_field_count ?? Number.MAX_SAFE_INTEGER)
     || (fixtureRank[left.fixture_class] ?? Number.MAX_SAFE_INTEGER) - (fixtureRank[right.fixture_class] ?? Number.MAX_SAFE_INTEGER)
     || (valueRank[left.value_class] ?? Number.MAX_SAFE_INTEGER) - (valueRank[right.value_class] ?? Number.MAX_SAFE_INTEGER)
-    || String(left.role_id ?? '').localeCompare(String(right.role_id ?? ''))
-    || String(left.mutation_id ?? '').localeCompare(String(right.mutation_id ?? ''))
-    || String(left.case_id ?? '').localeCompare(String(right.case_id ?? ''))
+    || compareUtf8(left.role_id ?? '', right.role_id ?? '')
+    || compareUtf8(left.mutation_id ?? '', right.mutation_id ?? '')
+    || compareUtf8(left.case_id ?? '', right.case_id ?? '')
   ))[0];
 }
 

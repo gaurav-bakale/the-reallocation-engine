@@ -75,6 +75,29 @@ test('source-set fingerprint is path-order independent and content-sensitive', (
   }
 });
 
+test('source-set manifest and fingerprint do not depend on en-US or sv-SE collation', { concurrency: false }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gateproof-contract-unicode-'));
+  const paths = ['zulu.txt', 'ångstrom.txt', 'äpple.txt'];
+  const collators = [new Intl.Collator('en-US'), new Intl.Collator('sv-SE')];
+  const localeOrders = collators.map((collator) => [...paths].sort(collator.compare));
+  assert.notDeepEqual(localeOrders[0], localeOrders[1]);
+  const originalLocaleCompare = String.prototype.localeCompare;
+  try {
+    for (const filePath of paths) fs.writeFileSync(path.join(root, filePath), filePath);
+    const results = collators.map((collator, index) => {
+      String.prototype.localeCompare = function localeCompare(other) {
+        return collator.compare(String(this), String(other));
+      };
+      return fingerprintSourceSet(root, localeOrders[index]);
+    });
+    assert.deepEqual(results[0].files, results[1].files);
+    assert.equal(results[0].fingerprint, results[1].fingerprint);
+  } finally {
+    String.prototype.localeCompare = originalLocaleCompare;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('drift checker reports exact snapshot and linked-version mismatches', () => {
   const implementation = { contract_version: '1.0.0', implementation_snapshot: { ...valid.implementation_snapshot, gate_zero: 0.10 } };
   const snapshotDrift = checkDrift(valid, implementation, { recipe: '1.0.0', card: '1.0.0', fixture_domain: 'gateproof-v1' });

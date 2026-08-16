@@ -5,7 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { generateCases } from './cases.mjs';
 import { loadContract } from './contract.mjs';
+import { evaluateAdapter } from './invariants.mjs';
+import { runMutationChallenge } from './mutations.mjs';
+import { scoreRoles } from '../score/role-scorer-core.mjs';
 import {
   BOUNDED_CONCLUSION,
   buildEvidence,
@@ -39,30 +43,48 @@ const FIXED_TRANSFORMATIONS = [
   'G4:witness',
   'G5:witness',
   'G6:witness',
-  'G7:witness',
-  'G8:witness',
+  'G7:blank-override-reason',
+  'G8:liveness:above-one',
 ];
 const FIXED_DEFINITION_CANONICAL = `{"fixture_domain":"${contract.fixture_domain}","transformation_order":${JSON.stringify(FIXED_TRANSFORMATIONS)}}`;
 const FIXED_DEFINITION_FINGERPRINT = createHash('sha256').update(FIXED_DEFINITION_CANONICAL).digest('hex');
 
 function killedMutation(mutationId, targetedRule) {
-  const caseId = `${targetedRule}:witness`;
+  const caseId = targetedRule === 'G7'
+    ? 'G7:blank-override-reason'
+    : targetedRule === 'G8' ? 'G8:liveness:above-one' : `${targetedRule}:witness`;
+  const counterexample = {
+    mutation_id: mutationId,
+    rule_id: targetedRule,
+    case_id: caseId,
+    detail: 'synthetic semantic contract witness',
+    role_id: 'named-alpha',
+    changed_field_count: 1,
+    fixture_class: 'named',
+    value_class: 'boundary',
+    declared_domain: contract.fixture_domain,
+  };
   return {
     mutation_id: mutationId,
     state: 'killed',
     targeted_rules: [targetedRule],
-    violations: [{ rule_id: targetedRule, case_id: caseId }],
-    counterexample: {
-      mutation_id: mutationId,
-      rule_id: targetedRule,
-      case_id: caseId,
-      role_id: 'named-alpha',
-      changed_field_count: 1,
-      fixture_class: 'named',
-      value_class: 'boundary',
-      declared_domain: contract.fixture_domain,
-    },
+    violations: [structuredClone(counterexample)],
+    counterexample,
   };
+}
+
+function fixedPair(pairId) {
+  const pair = { pair_id: pairId, relation_id: pairId.split(':')[0] };
+  if (pairId === 'G7:blank-override-reason') {
+    pair.transformed = { override: { decision: 'Apply', reason: '   ' } };
+  }
+  if (pairId === 'G8:liveness:above-one') {
+    pair.transformed = {
+      role_id: 'invalid-liveness-above-one',
+      liveness: { factor: 1.01, source: 'record' },
+    };
+  }
+  return pair;
 }
 
 function fixedContext(overrides = {}) {
@@ -90,7 +112,7 @@ function fixedContext(overrides = {}) {
         { role_id: 'named-alpha' },
         { role_id: 'generated-beta' },
       ],
-      pairs: FIXED_TRANSFORMATIONS.map((pairId) => ({ pair_id: pairId, relation_id: pairId.split(':')[0] })),
+      pairs: FIXED_TRANSFORMATIONS.map(fixedPair),
     },
     evaluation: {
       adapter_id: 'production-role-scorer',
@@ -103,9 +125,16 @@ function fixedContext(overrides = {}) {
       violations: [],
       validation_observations: [
         {
+          rule_id: 'G7',
+          case_id: 'G7:blank-override-reason',
+          validation_class: 'blank-override-reason',
+          error_code: 'INVALID_INPUT',
+        },
+        {
           rule_id: 'G8',
-          case_id: 'G8:witness',
-          validation_class: 'missing',
+          case_id: 'G8:liveness:above-one',
+          validation_class: 'above-one',
+          required_gate: 'liveness',
           error_code: 'INVALID_INPUT',
         },
       ],
@@ -127,6 +156,21 @@ function fixedContext(overrides = {}) {
     trace_tolerance: 0.0001,
     ...overrides,
   };
+}
+
+function productionAdapter({ roles, profile }) {
+  return { roles: scoreRoles(roles, profile) };
+}
+productionAdapter.adapter_id = 'production-role-scorer';
+
+function actualPipelineContext() {
+  const cases = generateCases(contract);
+  const evaluation = evaluateAdapter({ contract, cases, adapter: productionAdapter });
+  return fixedContext({
+    cases,
+    evaluation,
+    mutation_results: runMutationChallenge({ contract, cases }),
+  });
 }
 
 function makeTempDirs() {
@@ -182,8 +226,8 @@ test('every reported relation and mutation count names its stored denominator me
     survivors: [],
   });
   assert.deepEqual(envelope.validation.exercised, {
-    denominator: 1,
-    members: ['G8:witness'],
+    denominator: 2,
+    members: ['G7:blank-override-reason', 'G8:liveness:above-one'],
   });
 
   const markdown = renderAssuranceCase(envelope);
@@ -215,6 +259,34 @@ test('source manifests are sorted and their content determines fingerprints and 
   assert.equal(first.run_id, repeated.run_id);
   assert.notEqual(first.fingerprints.production_source_set, changed.fingerprints.production_source_set);
   assert.notEqual(first.run_id, changed.run_id);
+});
+
+test('source manifest order, fingerprint, and run ID are identical under en-US and sv-SE collation', { concurrency: false }, () => {
+  const entries = [
+    { path: 'scripts/score/zulu.mjs', sha256: HEX_A },
+    { path: 'scripts/score/ångstrom.mjs', sha256: HEX_B },
+    { path: 'scripts/score/äpple.mjs', sha256: HEX_C },
+  ];
+  const collators = [new Intl.Collator('en-US'), new Intl.Collator('sv-SE')];
+  const localeOrders = collators.map((collator) => [...entries].sort((left, right) => collator.compare(left.path, right.path)));
+  assert.notDeepEqual(localeOrders[0].map(({ path: sourcePath }) => sourcePath), localeOrders[1].map(({ path: sourcePath }) => sourcePath));
+
+  const originalLocaleCompare = String.prototype.localeCompare;
+  try {
+    const envelopes = collators.map((collator, index) => {
+      String.prototype.localeCompare = function localeCompare(other) {
+        return collator.compare(String(this), String(other));
+      };
+      return buildEvidence(fixedContext({
+        source_sets: { ...fixedContext().source_sets, production: localeOrders[index] },
+      }));
+    });
+    assert.deepEqual(envelopes[0].source_sets.production.manifest, envelopes[1].source_sets.production.manifest);
+    assert.equal(envelopes[0].fingerprints.production_source_set, envelopes[1].fingerprints.production_source_set);
+    assert.equal(envelopes[0].run_id, envelopes[1].run_id);
+  } finally {
+    String.prototype.localeCompare = originalLocaleCompare;
+  }
 });
 
 test('dirty Git metadata is preserved honestly and named in the human report', () => {
@@ -267,7 +339,7 @@ test('human report exposes the stored snapshot, case domain, validation response
   assert.match(markdown, /Unsettled fields: weights\.role_quality, consider_floor, gate_zero/);
   assert.match(markdown, /Base roles recorded: 2 \(named-alpha, generated-beta\)/);
   assert.match(markdown, /Relation pairs recorded: 8 \(G1:witness, G2:witness/);
-  assert.match(markdown, /missing[^\n]*1[^\n]*G8:witness[^\n]*INVALID_INPUT/);
+  assert.match(markdown, /above-one[^\n]*1[^\n]*G8:liveness:above-one[^\n]*INVALID_INPUT/);
   assert.match(markdown, /Trace observations held: 2\/2 \(G9:generated-beta, G9:named-alpha\)/);
   assert.match(markdown, /Trace reconciliation tolerance: `0\.0001`/);
 });
@@ -370,7 +442,16 @@ test('empty evidence domains and contradictory supplied outcomes are rejected', 
 
   const emptyValidation = fixedContext();
   emptyValidation.evaluation.validation_observations = [];
-  assert.throws(() => buildEvidence(emptyValidation), /validation observations must not be empty/);
+  const missingValidation = buildEvidence(emptyValidation);
+  const missingValidationMarkdown = renderAssuranceCase(missingValidation);
+  assert.equal(missingValidation.outcome.status, 'failed');
+  assert.ok(missingValidation.outcome.failure_reasons.includes('INVALID_EVIDENCE_RECONCILIATION'));
+  assert.deepEqual(missingValidation.validation.reconciliation.failures.map((item) => item.case_id), [
+    'G7:blank-override-reason',
+    'G8:liveness:above-one',
+  ]);
+  assert.match(missingValidationMarkdown, /G7:blank-override-reason[^\n]*MISSING_VALIDATION_RESPONSE/);
+  assert.match(missingValidationMarkdown, /G8:liveness:above-one[^\n]*MISSING_VALIDATION_RESPONSE/);
 
   const emptyMutations = fixedContext();
   emptyMutations.mutation_results = [];
@@ -387,7 +468,101 @@ test('empty evidence domains and contradictory supplied outcomes are rejected', 
     violations: [],
     counterexample: null,
   };
-  assert.throws(() => buildEvidence(contradictoryMutation), /mutation state contradicts targeted violations/);
+  assert.throws(() => buildEvidence(contradictoryMutation), /mutation state contradicts valid targeted witnesses/);
+});
+
+test('mutation kills are independently re-derived from valid targeted semantic witnesses', () => {
+  for (const [label, mutate] of [
+    ['coverage marker', (violation) => ({ ...violation, case_id: 'G1:coverage' })],
+    ['non-witness case', (violation) => ({ ...violation, case_id: 'G1:fabricated' })],
+    ['adapter-output error', (violation) => ({ ...violation, error_code: 'INVALID_ADAPTER_OUTPUT' })],
+    ['mutation harness error', (violation) => ({ ...violation, error_code: 'MUTATION_HARNESS_ERROR' })],
+    ['evaluator internal error', (violation) => ({ ...violation, error_code: 'EVALUATOR_INTERNAL_ERROR' })],
+    ['unstable adapter error', (violation) => ({ ...violation, observed: { error_code: 'UNSTABLE_ERROR' } })],
+  ]) {
+    const context = fixedContext();
+    const original = context.mutation_results.find((item) => item.mutation_id === 'gate-as-vote');
+    original.violations = [mutate(original.violations[0])];
+    original.counterexample = structuredClone(original.violations[0]);
+    assert.throws(() => buildEvidence(context), /mutation state contradicts valid targeted witnesses/, label);
+  }
+});
+
+test('mutation counterexamples are recomputed with the approved canonical selector', () => {
+  const context = fixedContext();
+  context.cases.pairs.push({ pair_id: 'G1:alternate', relation_id: 'G1' });
+  context.evaluation.observations.push({ rule_id: 'G1', case_id: 'G1:alternate', status: 'held' });
+  const result = context.mutation_results.find((item) => item.mutation_id === 'gate-as-vote');
+  const preferred = { ...result.violations[0], changed_field_count: 0, case_id: 'G1:alternate', role_id: 'named-preferred' };
+  result.violations.push(preferred);
+  result.counterexample = structuredClone(result.violations[0]);
+
+  assert.throws(() => buildEvidence(context), /mutation counterexample contradicts canonical witness/);
+});
+
+test('validation responses reconcile to every declared G8 and blank-reason G7 invalid case', () => {
+  const duplicate = fixedContext();
+  duplicate.evaluation.validation_observations.push(structuredClone(duplicate.evaluation.validation_observations[1]));
+  const duplicated = buildEvidence(duplicate);
+  assert.equal(duplicated.outcome.status, 'failed');
+  assert.ok(duplicated.outcome.failure_reasons.includes('INVALID_EVIDENCE_RECONCILIATION'));
+  assert.deepEqual(
+    duplicated.validation.reconciliation.failures.find((item) => item.case_id === 'G8:liveness:above-one').reasons,
+    ['DUPLICATE_VALIDATION_RESPONSE'],
+  );
+
+  const contradictory = fixedContext();
+  contradictory.evaluation.validation_observations[1].error_code = null;
+  const failed = buildEvidence(contradictory);
+  const markdown = renderAssuranceCase(failed);
+  assert.equal(failed.outcome.status, 'failed');
+  assert.deepEqual(
+    failed.validation.reconciliation.failures.find((item) => item.case_id === 'G8:liveness:above-one').reasons,
+    ['INVALID_INPUT_NOT_OBSERVED'],
+  );
+  assert.match(markdown, /G8:liveness:above-one[^\n]*INVALID_INPUT_NOT_OBSERVED/);
+  assert.doesNotMatch(markdown, /Invalid evidence did not become a recommendation/);
+
+  const mislabeled = fixedContext();
+  mislabeled.evaluation.validation_observations[1].validation_class = 'missing';
+  const mislabeledEnvelope = buildEvidence(mislabeled);
+  assert.deepEqual(
+    mislabeledEnvelope.validation.reconciliation.failures.find((item) => item.case_id === 'G8:liveness:above-one').reasons,
+    ['VALIDATION_CLASS_MISMATCH'],
+  );
+
+  const accepted = fixedContext();
+  accepted.evaluation.observations = accepted.evaluation.observations.map((item) => (
+    item.case_id === 'G8:liveness:above-one' ? { ...item, status: 'violated' } : item
+  ));
+  accepted.evaluation.violations = [{
+    rule_id: 'G8',
+    case_id: 'G8:liveness:above-one',
+    detail: 'invalid input produced an accepted recommendation',
+  }];
+  const acceptedEnvelope = buildEvidence(accepted);
+  assert.deepEqual(
+    acceptedEnvelope.validation.reconciliation.failures.find((item) => item.case_id === 'G8:liveness:above-one').reasons,
+    ['INVALID_RELATION_NOT_HELD'],
+  );
+  assert.doesNotMatch(renderAssuranceCase(acceptedEnvelope), /Invalid evidence did not become a recommendation/);
+});
+
+test('real pipeline above-one tampering is rendered as an explicit validation failure', () => {
+  const context = actualPipelineContext();
+  const clean = buildEvidence(context);
+  assert.equal(clean.outcome.status, 'clean');
+  assert.match(renderAssuranceCase(clean), /Invalid evidence did not become a recommendation/);
+
+  const target = context.evaluation.validation_observations.find((item) => item.case_id === 'G8:liveness:above-one');
+  assert.ok(target, 'actual generated above-one validation case must exist');
+  target.error_code = null;
+  const failed = buildEvidence(context);
+  const markdown = renderAssuranceCase(failed);
+  assert.equal(failed.outcome.status, 'failed');
+  assert.ok(failed.outcome.failure_reasons.includes('INVALID_EVIDENCE_RECONCILIATION'));
+  assert.match(markdown, /G8:liveness:above-one[^\n]*INVALID_INPUT_NOT_OBSERVED/);
+  assert.doesNotMatch(markdown, /Invalid evidence did not become a recommendation/);
 });
 
 test('case-definition fingerprint is independently recomputed, checked, and included in run identity', () => {
@@ -509,6 +684,7 @@ test('all stored count summaries are recomputed during publication and contradic
     (envelope) => { envelope.case_definition.base_domain.denominator += 1; },
     (envelope) => { envelope.case_definition.relation_domain.members.pop(); },
     (envelope) => { envelope.validation.exercised.denominator += 1; },
+    (envelope) => { envelope.validation.reconciliation.passed.numerator += 1; },
     (envelope) => { envelope.relations[0].violated.denominator += 1; },
     (envelope) => { envelope.trace_reconciliation.held.numerator += 1; },
     (envelope) => { envelope.mutations.summary.denominator += 1; },

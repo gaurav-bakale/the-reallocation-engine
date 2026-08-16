@@ -3,8 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { canonicalJson, sha256, validateContract } from './contract.mjs';
-import { MUTATIONS } from './mutations.mjs';
+import {
+  canonicalJson,
+  compareUtf8,
+  sha256,
+  validateContract,
+} from './contract.mjs';
+import { MUTATIONS, selectCanonicalCounterexample } from './mutations.mjs';
 
 export const BOUNDED_CONCLUSION = 'No declared contract violation was observed over this recorded run domain.';
 
@@ -49,7 +54,7 @@ function cloneCanonical(value) {
 }
 
 function compareRecords(left, right) {
-  return canonicalJson(left).localeCompare(canonicalJson(right));
+  return compareUtf8(canonicalJson(left), canonicalJson(right));
 }
 
 function canonicalRepositoryPath(value, label) {
@@ -86,7 +91,7 @@ function sourceSet(entries, label) {
     const sourcePath = canonicalRepositoryPath(entry.path, `${label} source path`);
     if (!SHA256_PATTERN.test(entry.sha256)) throw new TypeError(`${label} source sha256 must be lowercase hexadecimal`);
     return { path: sourcePath, sha256: entry.sha256 };
-  }).sort((left, right) => left.path.localeCompare(right.path));
+  }).sort((left, right) => compareUtf8(left.path, right.path));
   const paths = manifest.map((entry) => entry.path);
   if (new Set(paths).size !== paths.length) throw new TypeError(`${label} source paths must be logically unique`);
   return {
@@ -130,8 +135,8 @@ function buildRelations(contract, evaluation, cases) {
       if (!['held', 'violated'].includes(item.status)) throw new TypeError(`unknown observation status: ${item.status}`);
       return cloneCanonical(item);
     })
-    .sort((left, right) => left.rule_id.localeCompare(right.rule_id, undefined, { numeric: true })
-      || left.case_id.localeCompare(right.case_id));
+    .sort((left, right) => compareUtf8(left.rule_id.padStart(3, '0'), right.rule_id.padStart(3, '0'))
+      || compareUtf8(left.case_id, right.case_id));
   coverage(observations, recordMember, 'relation observations');
   return contract.rules.map((rule) => {
     const stored = observations.filter((item) => item.rule_id === rule.id);
@@ -161,22 +166,52 @@ function buildRelations(contract, evaluation, cases) {
   });
 }
 
-function buildValidation(evaluation) {
-  const observations = requireNonEmptyArray(evaluation.validation_observations, 'validation observations')
+function expectedValidationCases(cases) {
+  const expected = requireNonEmptyArray(cases.pairs, 'cases.pairs')
+    .filter((pair) => pair.relation_id === 'G8' || pair.pair_id === 'G7:blank-override-reason')
+    .map((pair) => {
+      if (pair.relation_id === 'G8') {
+        const [, requiredGate, validationClass] = pair.pair_id.split(':');
+        return {
+          rule_id: pair.relation_id,
+          case_id: pair.pair_id,
+          validation_class: requireString(validationClass, `${pair.pair_id} validation class`),
+          required_gate: requireString(requiredGate, `${pair.pair_id} required gate`),
+        };
+      }
+      return {
+        rule_id: pair.relation_id,
+        case_id: pair.pair_id,
+        validation_class: 'blank-override-reason',
+        required_gate: null,
+      };
+    })
+    .sort((left, right) => compareUtf8(left.rule_id, right.rule_id) || compareUtf8(left.case_id, right.case_id));
+  namedCoverage(expected, 'case_id', 'declared invalid cases');
+  if (expected.length === 0) throw new TypeError('declared invalid case domain must not be empty');
+  return expected;
+}
+
+function validationResponseMember(errorCode) {
+  return errorCode === null ? '<none>' : errorCode;
+}
+
+function buildValidation(evaluation, cases, relations, adapterErrors) {
+  const observations = requireArray(evaluation.validation_observations, 'validation observations')
     .map((item, index) => {
       if (!isPlainObject(item)) throw new TypeError(`validation observations[${index}] must be an object`);
       requireString(item.rule_id, `validation observations[${index}].rule_id`);
       requireString(item.case_id, `validation observations[${index}].case_id`);
       requireString(item.validation_class, `validation observations[${index}].validation_class`);
-      requireString(item.error_code, `validation observations[${index}].error_code`);
+      if (item.error_code !== null) requireString(item.error_code, `validation observations[${index}].error_code`);
       return cloneCanonical(item);
     })
-    .sort((left, right) => left.validation_class.localeCompare(right.validation_class)
-      || left.case_id.localeCompare(right.case_id));
-  coverage(observations, recordMember, 'validation observations');
-  const classes = [...new Set(observations.map((item) => item.validation_class))].sort().map((validationClass) => {
+    .sort((left, right) => compareUtf8(left.rule_id, right.rule_id)
+      || compareUtf8(left.case_id, right.case_id)
+      || compareUtf8(left.validation_class, right.validation_class));
+  const classes = [...new Set(observations.map((item) => item.validation_class))].sort(compareUtf8).map((validationClass) => {
     const stored = observations.filter((item) => item.validation_class === validationClass);
-    const responses = [...new Set(stored.map((item) => item.error_code))].sort();
+    const responses = [...new Set(stored.map((item) => validationResponseMember(item.error_code)))].sort(compareUtf8);
     return {
       validation_class: validationClass,
       observations: stored,
@@ -187,6 +222,35 @@ function buildValidation(evaluation) {
       responses: { denominator: responses.length, members: responses },
     };
   });
+  const expected = expectedValidationCases(cases);
+  const expectedIds = new Set(expected.map((item) => item.case_id));
+  const failures = [];
+  const passedMembers = [];
+  for (const declared of expected) {
+    const matching = observations.filter((item) => item.case_id === declared.case_id);
+    const reasons = [];
+    if (matching.length === 0) reasons.push('MISSING_VALIDATION_RESPONSE');
+    if (matching.length > 1) reasons.push('DUPLICATE_VALIDATION_RESPONSE');
+    if (matching.some((item) => item.rule_id !== declared.rule_id)) reasons.push('VALIDATION_RULE_MISMATCH');
+    if (matching.some((item) => item.validation_class !== declared.validation_class)) reasons.push('VALIDATION_CLASS_MISMATCH');
+    if (declared.required_gate !== null
+      && matching.some((item) => item.required_gate !== declared.required_gate)) reasons.push('REQUIRED_GATE_MISMATCH');
+    if (matching.some((item) => item.error_code !== 'INVALID_INPUT')) reasons.push('INVALID_INPUT_NOT_OBSERVED');
+    const relation = relations.find((item) => item.rule_id === declared.rule_id);
+    const relationObservation = relation?.observations.find((item) => item.case_id === declared.case_id);
+    if (relationObservation?.status !== 'held') reasons.push('INVALID_RELATION_NOT_HELD');
+    if (adapterErrors.length > 0) reasons.push('ADAPTER_ERRORS_PRESENT');
+    if (reasons.length > 0) failures.push({ ...declared, reasons });
+    else passedMembers.push(declared.case_id);
+  }
+  const unexpectedCaseIds = [...new Set(observations
+    .filter((item) => !expectedIds.has(item.case_id))
+    .map((item) => item.case_id))].sort(compareUtf8);
+  for (const caseId of unexpectedCaseIds) {
+    const observed = observations.find((item) => item.case_id === caseId);
+    failures.push({ rule_id: observed.rule_id, case_id: caseId, reasons: ['UNEXPECTED_VALIDATION_RESPONSE'] });
+  }
+  failures.sort((left, right) => compareUtf8(left.rule_id, right.rule_id) || compareUtf8(left.case_id, right.case_id));
   return {
     observations,
     exercised: {
@@ -194,14 +258,52 @@ function buildValidation(evaluation) {
       members: observations.map((item) => item.case_id),
     },
     classes,
+    reconciliation: {
+      complete: failures.length === 0,
+      expected: { denominator: expected.length, members: expected.map((item) => item.case_id) },
+      passed: { numerator: passedMembers.length, denominator: expected.length, members: passedMembers },
+      failures,
+    },
   };
 }
 
-function buildMutations(mutationResults) {
+function hasMutationErrorCode(value, seen = new Set()) {
+  if (value === null || typeof value !== 'object') return false;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  if (!Array.isArray(value) && Object.hasOwn(value, 'error_code') && value.error_code !== null) return true;
+  return Object.values(value).some((item) => hasMutationErrorCode(item, seen));
+}
+
+function isEligibleMutationWitness(item, mutationId, targetedRules, expectedWitnesses, declaredDomain) {
+  return isPlainObject(item)
+    && typeof item.rule_id === 'string'
+    && targetedRules.includes(item.rule_id)
+    && typeof item.case_id === 'string'
+    && !item.case_id.includes(':coverage')
+    && expectedWitnesses.get(item.rule_id)?.has(item.case_id)
+    && item.mutation_id === mutationId
+    && typeof item.detail === 'string'
+    && item.detail.trim().length > 0
+    && Number.isInteger(item.changed_field_count)
+    && item.changed_field_count >= 0
+    && ['named', 'generated'].includes(item.fixture_class)
+    && ['boundary', 'interior'].includes(item.value_class)
+    && typeof item.role_id === 'string'
+    && item.role_id.trim().length > 0
+    && item.declared_domain === declaredDomain
+    && !hasMutationErrorCode(item);
+}
+
+function buildMutations(mutationResults, cases, contract) {
   const results = requireNonEmptyArray(mutationResults, 'mutation_results')
     .map((item) => cloneCanonical(item))
-    .sort((left, right) => left.mutation_id.localeCompare(right.mutation_id));
+    .sort((left, right) => compareUtf8(left.mutation_id, right.mutation_id));
   namedCoverage(results, 'mutation_id', 'mutation_results');
+  const expectedWitnesses = new Map(contract.rules.map((rule) => [
+    rule.id,
+    new Set(expectedObservationMembers(rule.id, cases)),
+  ]));
   for (const result of results) {
     const targetedRules = DECLARED_MUTATIONS.get(result.mutation_id);
     if (!targetedRules) throw new TypeError(`unknown declared mutation: ${result.mutation_id}`);
@@ -209,16 +311,23 @@ function buildMutations(mutationResults) {
       throw new TypeError(`mutation targeted rules contradict declaration: ${result.mutation_id}`);
     }
     const violations = requireArray(result.violations, `${result.mutation_id}.violations`);
-    const targetedViolations = violations.filter((item) => targetedRules.includes(item.rule_id));
+    const targetedViolations = violations.filter((item) => isEligibleMutationWitness(
+      item,
+      result.mutation_id,
+      targetedRules,
+      expectedWitnesses,
+      contract.fixture_domain,
+    ));
     const derivedState = targetedViolations.length > 0 ? 'killed' : 'survived';
     if (result.state !== derivedState) {
-      throw new TypeError(`mutation state contradicts targeted violations: ${result.mutation_id}`);
+      throw new TypeError(`mutation state contradicts valid targeted witnesses: ${result.mutation_id}`);
     }
-    if ((derivedState === 'killed') !== isPlainObject(result.counterexample)) {
-      throw new TypeError(`mutation counterexample contradicts derived state: ${result.mutation_id}`);
+    const derivedCounterexample = selectCanonicalCounterexample(targetedViolations);
+    if (canonicalJson(result.counterexample) !== canonicalJson(derivedCounterexample)) {
+      throw new TypeError(`mutation counterexample contradicts canonical witness: ${result.mutation_id}`);
     }
   }
-  const declaredMembers = [...DECLARED_MUTATIONS.keys()].sort();
+  const declaredMembers = [...DECLARED_MUTATIONS.keys()].sort(compareUtf8);
   const resultMembers = results.map((item) => item.mutation_id);
   const resultSet = new Set(resultMembers);
   const missingMembers = declaredMembers.filter((item) => !resultSet.has(item));
@@ -260,7 +369,7 @@ function normalizeGit(git) {
   }
   const changedPaths = requireArray(git.changed_paths, 'git.changed_paths')
     .map((item) => canonicalRepositoryPath(item, 'git changed path'))
-    .sort();
+    .sort(compareUtf8);
   if (new Set(changedPaths).size !== changedPaths.length) throw new TypeError('incoherent Git metadata: changed paths must be unique');
   if (git.tracked_worktree_state === 'clean' && changedPaths.length !== 0) {
     throw new TypeError('incoherent Git metadata: clean state has changed paths');
@@ -296,7 +405,7 @@ function buildCaseDefinition(cases) {
   };
 }
 
-function deriveOutcome({ exitCode, stopCondition, relations, mutations, violations, adapterErrors }) {
+function deriveOutcome({ exitCode, stopCondition, relations, validation, mutations, violations, adapterErrors }) {
   const incompleteRelations = relations.filter((relation) => !relation.coverage.complete).map((relation) => relation.rule_id);
   const failureReasons = [];
   if (exitCode !== 0) failureReasons.push('NONZERO_EXIT');
@@ -304,6 +413,7 @@ function deriveOutcome({ exitCode, stopCondition, relations, mutations, violatio
   if (violations.length > 0) failureReasons.push('PRODUCTION_VIOLATIONS');
   if (adapterErrors.length > 0) failureReasons.push('ADAPTER_ERRORS');
   if (incompleteRelations.length > 0) failureReasons.push('INCOMPLETE_RELATION_COVERAGE');
+  if (!validation.reconciliation.complete) failureReasons.push('INVALID_EVIDENCE_RECONCILIATION');
   if (!mutations.declared_coverage.complete) failureReasons.push('INCOMPLETE_MUTATION_COVERAGE');
   if (mutations.summary.survivors.length > 0) failureReasons.push('MUTATION_SURVIVORS');
   return {
@@ -340,8 +450,16 @@ export function buildEvidence(context) {
   const timestamp = requireString(context.timestamp, 'timestamp');
   const runId = `${timestampSlug(timestamp)}-${fingerprints.contract.slice(0, 8)}-${fingerprints.production_source_set.slice(0, 8)}-${fingerprints.generated_case_definition.slice(0, 8)}`;
   const relations = buildRelations(contract, context.evaluation, context.cases);
-  const validation = buildValidation(context.evaluation);
-  const mutations = buildMutations(context.mutation_results);
+  const adapterErrors = requireArray(context.evaluation.adapter_errors, 'evaluation.adapter_errors')
+    .map((item, index) => {
+      if (!isPlainObject(item)) throw new TypeError(`evaluation.adapter_errors[${index}] must be an object`);
+      requireString(item.rule_id, `evaluation.adapter_errors[${index}].rule_id`);
+      requireString(item.case_id, `evaluation.adapter_errors[${index}].case_id`);
+      requireString(item.error_code, `evaluation.adapter_errors[${index}].error_code`);
+      return cloneCanonical(item);
+    }).sort(compareRecords);
+  const validation = buildValidation(context.evaluation, context.cases, relations, adapterErrors);
+  const mutations = buildMutations(context.mutation_results, context.cases, contract);
   const counterexamples = mutations.results
     .filter((result) => result.counterexample !== null && result.counterexample !== undefined)
     .map((result) => cloneCanonical(result.counterexample))
@@ -351,14 +469,6 @@ export function buildEvidence(context) {
     .map((item) => requireString(item, 'untested area'));
   const untestedAreas = [...MANDATORY_UNTESTED_AREAS, ...extraUntestedAreas]
     .filter((item, index, items) => items.indexOf(item) === index);
-  const adapterErrors = requireArray(context.evaluation.adapter_errors, 'evaluation.adapter_errors')
-    .map((item, index) => {
-      if (!isPlainObject(item)) throw new TypeError(`evaluation.adapter_errors[${index}] must be an object`);
-      requireString(item.rule_id, `evaluation.adapter_errors[${index}].rule_id`);
-      requireString(item.case_id, `evaluation.adapter_errors[${index}].case_id`);
-      requireString(item.error_code, `evaluation.adapter_errors[${index}].error_code`);
-      return cloneCanonical(item);
-    }).sort(compareRecords);
   const violations = requireArray(context.evaluation.violations, 'evaluation.violations')
     .map((item, index) => {
       if (!isPlainObject(item)) throw new TypeError(`evaluation.violations[${index}] must be an object`);
@@ -373,8 +483,8 @@ export function buildEvidence(context) {
     .flatMap((relation) => relation.observations
       .filter((item) => item.status === 'violated')
       .map((item) => recordMember(item)))
-    .sort();
-  if (canonicalJson(observedViolationMembers) !== canonicalJson([...violationSummary.members].sort())) {
+    .sort(compareUtf8);
+  if (canonicalJson(observedViolationMembers) !== canonicalJson([...violationSummary.members].sort(compareUtf8))) {
     throw new TypeError('violation members contradict relation observations');
   }
   const traceRelation = relations.find((relation) => relation.rule_id === 'G9');
@@ -384,6 +494,7 @@ export function buildEvidence(context) {
     exitCode: context.exit_code,
     stopCondition,
     relations,
+    validation,
     mutations,
     violations,
     adapterErrors,
@@ -516,12 +627,24 @@ export function renderAssuranceCase(envelope) {
     '## Validation observations',
     '',
     `Validation cases exercised: ${envelope.validation.exercised.denominator} (${members(envelope.validation.exercised.members)})`,
+    `Declared invalid cases passed: ${envelope.validation.reconciliation.passed.numerator}/${envelope.validation.reconciliation.passed.denominator} (${members(envelope.validation.reconciliation.passed.members)})`,
+    `Validation reconciliation: ${envelope.validation.reconciliation.complete ? 'complete' : 'failed'}`,
     '',
     '| Class | Observations | Named case members | Observed responses |',
     '|---|---:|---|---|',
     ...envelope.validation.classes.map((item) => (
       `| ${markdownCell(item.validation_class)} | ${item.exercised.denominator} | ${markdownCell(members(item.exercised.members))} | ${markdownCell(members(item.responses.members))} |`
     )),
+    '',
+    '### Validation reconciliation failures',
+    '',
+    '| Rule | Case | Reasons |',
+    '|---|---|---|',
+    ...(envelope.validation.reconciliation.failures.length
+      ? envelope.validation.reconciliation.failures.map((item) => (
+        `| ${markdownCell(item.rule_id)} | ${markdownCell(item.case_id)} | ${markdownCell(members(item.reasons))} |`
+      ))
+      : ['| — | — | None recorded |']),
     '',
     '## Trace reconciliation',
     '',
@@ -668,21 +791,27 @@ function verifyEnvelopeIntegrity(envelope) {
   const expectedRunId = `${timestampSlug(envelope.timestamp)}-${expected.contract.slice(0, 8)}-${expected.production_source_set.slice(0, 8)}-${expected.generated_case_definition.slice(0, 8)}`;
   if (envelope.run_id !== expectedRunId) throw harnessError('RUN_ID_MISMATCH');
   const relationObservations = requireArray(envelope.relations, 'relations').flatMap((relation) => relation.observations);
-  const rebuiltRelations = buildRelations(contract, { observations: relationObservations }, {
+  const reconstructedCases = {
     base: rebuiltCaseDefinition.base_domain.members.map((roleId) => ({ role_id: roleId })),
     pairs: rebuiltCaseDefinition.relation_domain.members.map((pairId) => ({
       pair_id: pairId,
       relation_id: pairId.split(':')[0],
     })),
-  });
+  };
+  const rebuiltRelations = buildRelations(contract, { observations: relationObservations }, reconstructedCases);
   if (canonicalJson(rebuiltRelations) !== canonicalJson(envelope.relations)) {
     throw harnessError('RELATION_COUNT_MISMATCH');
   }
-  const rebuiltValidation = buildValidation({ validation_observations: envelope.validation?.observations });
+  const rebuiltValidation = buildValidation(
+    { validation_observations: envelope.validation?.observations },
+    reconstructedCases,
+    rebuiltRelations,
+    envelope.adapter_errors,
+  );
   if (canonicalJson(rebuiltValidation) !== canonicalJson(envelope.validation)) {
     throw harnessError('VALIDATION_COUNT_MISMATCH');
   }
-  const rebuiltMutations = buildMutations(envelope.mutations?.results);
+  const rebuiltMutations = buildMutations(envelope.mutations?.results, reconstructedCases, contract);
   if (canonicalJson(rebuiltMutations) !== canonicalJson(envelope.mutations)) {
     throw harnessError('MUTATION_COUNT_MISMATCH');
   }
@@ -702,8 +831,8 @@ function verifyEnvelopeIntegrity(envelope) {
     throw harnessError('ADAPTER_ERROR_COUNT_MISMATCH');
   }
   const relationViolationMembers = rebuiltRelations.flatMap((relation) => relation.violated.members
-    .map((caseId) => `${relation.rule_id}:${caseId}`)).sort();
-  if (canonicalJson(relationViolationMembers) !== canonicalJson([...rebuiltViolationSummary.members].sort())) {
+    .map((caseId) => `${relation.rule_id}:${caseId}`)).sort(compareUtf8);
+  if (canonicalJson(relationViolationMembers) !== canonicalJson([...rebuiltViolationSummary.members].sort(compareUtf8))) {
     throw harnessError('VIOLATION_RELATION_MISMATCH');
   }
   const traceRelation = rebuiltRelations.find((relation) => relation.rule_id === 'G9');
@@ -720,6 +849,7 @@ function verifyEnvelopeIntegrity(envelope) {
     exitCode: envelope.exit_code,
     stopCondition: envelope.stop_condition,
     relations: rebuiltRelations,
+    validation: rebuiltValidation,
     mutations: rebuiltMutations,
     violations: envelope.violations,
     adapterErrors: envelope.adapter_errors,

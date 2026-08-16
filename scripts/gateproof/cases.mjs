@@ -2,7 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { canonicalJson, sha256, validateContract } from './contract.mjs';
+import {
+  canonicalJson,
+  compareUtf8,
+  sha256,
+  validateContract,
+} from './contract.mjs';
 
 const DEFAULT_NAMED_CASES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/named-cases.json');
 const REPRESENTATIVE_VALUES = Object.freeze({
@@ -83,7 +88,7 @@ export function loadNamedCases(filePath) {
   const resolved = path.resolve(filePath);
   const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
   if (!Array.isArray(parsed) || parsed.length === 0) throw new TypeError('named cases must be a non-empty array');
-  const roles = parsed.map((role) => clone(role)).sort((left, right) => left.role_id.localeCompare(right.role_id));
+  const roles = parsed.map((role) => clone(role)).sort((left, right) => compareUtf8(left.role_id, right.role_id));
   const identifiers = new Set();
   for (const role of roles) {
     if (role == null || typeof role !== 'object' || Array.isArray(role)) throw new TypeError('named case must be an object');
@@ -230,8 +235,8 @@ function generateRelationPairs(named, contract) {
   }
 
   const sorted = pairs.sort((left, right) => (
-    left.relation_id.localeCompare(right.relation_id, undefined, { numeric: true })
-    || pairSortKey(left).localeCompare(pairSortKey(right))
+    compareUtf8(left.relation_id.padStart(3, '0'), right.relation_id.padStart(3, '0'))
+    || compareUtf8(pairSortKey(left), pairSortKey(right))
   ));
   const identifiers = sorted.map((pair) => pair.pair_id);
   if (new Set(identifiers).size !== identifiers.length) throw new TypeError('relation pair identifiers must be unique');
@@ -271,7 +276,7 @@ export function generateCases(contract) {
       metadata: { fixture_class: 'named', value_class: namedBoundaryIds.has(role.role_id) ? 'boundary' : 'interior' },
     })),
     ...generateGrid(contract),
-  ].sort((left, right) => left.role.role_id.localeCompare(right.role.role_id));
+  ].sort((left, right) => compareUtf8(left.role.role_id, right.role.role_id));
   const base = baseEntries.map(({ role }) => role);
   const baseMetadata = Object.fromEntries(baseEntries.map(({ role, metadata }) => [role.role_id, metadata]));
   const pairs = generateRelationPairs(named, contract);
