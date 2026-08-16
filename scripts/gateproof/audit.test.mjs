@@ -217,6 +217,10 @@ function isHarnessError(error) {
   return error?.code === 'HARNESS_ERROR';
 }
 
+function isEvidenceTextError(error) {
+  return error?.code === 'INVALID_EVIDENCE_TEXT';
+}
+
 function withEvaluation(context, changes) {
   return { ...context, evaluation: { ...context.evaluation, ...changes } };
 }
@@ -829,6 +833,172 @@ test('mandatory untested areas are always named before optional user additions',
   for (const area of MANDATORY_UNTESTED_AREAS) assert.ok(markdown.includes(area));
   assert.doesNotMatch(markdown, /## Untested areas\n\n- None recorded\./);
   assert.doesNotMatch(markdown, /human adequacy (?:is|was) (?:established|confirmed|rejected)/i);
+});
+
+test('multiline warnings cannot inject a second bounded conclusion or forbidden assurance claim', () => {
+  const warning = [
+    'Synthetic warning.',
+    '',
+    '## Bounded conclusion',
+    '',
+    'universally safe and legally valid',
+  ].join('\n');
+
+  assert.throws(
+    () => buildEvidence(fixedContext({ warnings: [warning] })),
+    (error) => isEvidenceTextError(error)
+      && error.reason === 'CONTROL_CHARACTER'
+      && error.field === 'warning',
+  );
+});
+
+test('multiline untested areas cannot inject a second bounded conclusion or forbidden assurance claim', () => {
+  const untestedArea = [
+    'Synthetic unknown.',
+    '',
+    '## Bounded conclusion',
+    '',
+    'universally safe and legally valid',
+  ].join('\n');
+
+  assert.throws(
+    () => buildEvidence(fixedContext({ untested_areas: [untestedArea] })),
+    (error) => isEvidenceTextError(error)
+      && error.reason === 'CONTROL_CHARACTER'
+      && error.field === 'untested area',
+  );
+});
+
+test('single-line forbidden assurance claims are rejected across free-form evidence text', () => {
+  for (const [label, mutate] of [
+    ['warning', (context) => { context.warnings = ['The scorer is universally safe.']; }],
+    ['untested area', (context) => { context.untested_areas = ['The result is legally valid.']; }],
+    ['Git reason', (context) => { context.git = { available: false, reason: 'Fully verified without Git.' }; }],
+    ['violation detail', (context) => {
+      context.evaluation.observations[0].status = 'violated';
+      context.evaluation.violations = [{
+        rule_id: 'G1',
+        case_id: 'G1:witness',
+        detail: 'The decision is globally safe.',
+      }];
+    }],
+    ['nested mutation evidence', (context) => {
+      context.mutation_results[0].violations[0].observed = { message: 'The result is adequately tested.' };
+      context.mutation_results[0].counterexample = structuredClone(context.mutation_results[0].violations[0]);
+    }],
+    ['nested options', (context) => { context.options.note = 'The system is guaranteed safe.'; }],
+  ]) {
+    const context = fixedContext();
+    mutate(context);
+    assert.throws(() => buildEvidence(context), isEvidenceTextError, label);
+  }
+});
+
+test('free-form evidence text has a stable maximum length instead of an unbounded payload', () => {
+  assert.throws(
+    () => buildEvidence(fixedContext({ warnings: ['x'.repeat(4097)] })),
+    (error) => isEvidenceTextError(error)
+      && error.reason === 'TEXT_TOO_LONG'
+      && error.field === 'warning',
+  );
+});
+
+test('control characters are rejected across context strings stored in JSON or rendered in Markdown', () => {
+  for (const [label, mutate] of [
+    ['command mode', (context) => { context.mode = 'audit\tforged'; }],
+    ['stop condition', (context) => { context.stop_condition = 'NO_DECLARED\rVIOLATION'; }],
+    ['adapter id', (context) => { context.evaluation.adapter_id = 'production\u0000forged'; }],
+    ['environment', (context) => { context.environment.platform = 'darwin\u2028forged'; }],
+    ['Git reason', (context) => { context.git = { available: false, reason: 'missing\n## forged' }; }],
+    ['case definition', (context) => {
+      context.cases.definition.transformation_order = [...context.cases.definition.transformation_order];
+      context.cases.definition.transformation_order[0] = 'G1:witness\n## forged';
+      const definition = structuredClone(context.cases.definition);
+      delete definition.fingerprint;
+      context.cases.definition.fingerprint = sha256(definition);
+    }],
+    ['relation observation', (context) => { context.evaluation.observations[0].detail = 'held\n## forged'; }],
+    ['validation observation', (context) => { context.evaluation.validation_observations[0].message = 'invalid\n## forged'; }],
+    ['adapter error', (context) => {
+      context.evaluation.adapter_errors = [{
+        rule_id: 'ADAPTER_ERROR',
+        case_id: 'ADAPTER_ERROR:invocation-0001',
+        error_code: 'HARNESS\n## forged',
+      }];
+    }],
+    ['mutation evidence', (context) => {
+      context.mutation_results[0].violations[0].detail = 'semantic\n## forged';
+      context.mutation_results[0].counterexample.detail = 'semantic\n## forged';
+    }],
+    ['nested options', (context) => { context.options.note = 'audit\u007fforged'; }],
+  ]) {
+    const context = fixedContext();
+    mutate(context);
+    assert.throws(() => buildEvidence(context), isEvidenceTextError, label);
+  }
+});
+
+test('renderer revalidates free-form envelope text as a HARNESS error', () => {
+  for (const [label, tamper] of [
+    ['warning', (envelope) => { envelope.warnings[0] = 'warning\n## Bounded conclusion'; }],
+    ['untested area', (envelope) => { envelope.untested_areas.push('universally safe and legally valid'); }],
+    ['nested evidence', (envelope) => { envelope.relations[0].observations[0].detail = 'held\n## forged'; }],
+  ]) {
+    const envelope = structuredClone(buildEvidence(fixedContext()));
+    tamper(envelope);
+    assert.throws(() => renderAssuranceCase(envelope), isHarnessError, label);
+  }
+});
+
+test('Markdown structural characters in valid single-line evidence are escaped without changing stored text', () => {
+  const warning = 'Literal *scope* [note](target) `code` # marker | divider \\ slash.';
+  const untestedArea = 'Literal _unknown_ <tag> ~strike~.';
+  const envelope = buildEvidence(fixedContext({ warnings: [warning], untested_areas: [untestedArea] }));
+  const markdown = renderAssuranceCase(envelope);
+
+  assert.deepEqual(envelope.warnings, [warning]);
+  assert.equal(envelope.untested_areas.at(-1), untestedArea);
+  assert.ok(markdown.includes('- Literal \\*scope\\* \\[note\\](target) \\`code\\` \\# marker \\| divider \\\\ slash.'));
+  assert.ok(markdown.includes('- Literal \\_unknown\\_ &lt;tag&gt; \\~strike\\~.'));
+});
+
+test('clean and failed reports have one exact expected heading sequence and conclusion placement', () => {
+  const common = [
+    '# GateProof assurance case',
+    '## Recorded run',
+    '## Implementation snapshot',
+    '## Recorded case definition',
+  ];
+  const tail = [
+    '## Relation observations',
+    '## Validation observations',
+    '### Validation reconciliation failures',
+    '## Trace reconciliation',
+    '## Production violations',
+    '## Adapter errors',
+    '## Mutation challenge',
+    '### Mutation evidence errors',
+    '## Canonical counterexamples',
+    '## Verified-versus-inferred boundary',
+    '## Fingerprints',
+    '### Production source manifest',
+    '### Verifier source manifest',
+    '## Environment and Git',
+    '## Warnings',
+    '## Untested areas',
+    '## Human attestation',
+  ];
+  const clean = renderAssuranceCase(buildEvidence(fixedContext()));
+  const failed = renderAssuranceCase(buildEvidence(fixedContext({
+    exit_code: 3,
+    stop_condition: 'CONTRACT_VIOLATION',
+  })));
+  const headings = (markdown) => markdown.split('\n').filter((line) => /^#{1,3} /.test(line));
+
+  assert.deepEqual(headings(clean), [...common, '## Claim, evidence, and limit', ...tail, '## Bounded conclusion']);
+  assert.ok(clean.endsWith(`## Bounded conclusion\n\n${BOUNDED_CONCLUSION}\n`));
+  assert.deepEqual(headings(failed), [...common, '## Failure status', ...tail, '## Conclusion status']);
+  assert.equal(failed.includes(BOUNDED_CONCLUSION), false);
 });
 
 test('paired writes refuse collisions and preserve the first pair byte-for-byte', () => {

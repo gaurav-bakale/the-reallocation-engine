@@ -15,6 +15,9 @@ export const BOUNDED_CONCLUSION = 'No declared contract violation was observed o
 
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const GIT_COMMIT_PATTERN = /^[a-f0-9]{40,64}$/;
+const MAX_EVIDENCE_TEXT_LENGTH = 4096;
+const CONTROL_OR_LINE_SEPARATOR_PATTERN = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+const FORBIDDEN_ASSURANCE_PATTERN = /\b(?:universal(?:ly)?[\s_-]+(?:correct|safe|valid)|global(?:ly)?[\s_-]+(?:safe|safety)|legal(?:ly)?[\s_-]+(?:valid|validity)|fully[\s_-]+verified|adequately[\s_-]+tested|complete[\s_-]+assurance|(?:assured|proven|guaranteed|certified)[\s_-]+(?:correct|safe|valid))\b/i;
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CLEAN_STOP_CONDITION = 'NO_DECLARED_VIOLATION_OBSERVED';
 const MANDATORY_UNTESTED_AREAS = Object.freeze([
@@ -28,9 +31,47 @@ function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function invalidEvidenceText(field, reason) {
+  const error = new TypeError(`${field} contains invalid evidence text: ${reason}`);
+  error.code = 'INVALID_EVIDENCE_TEXT';
+  error.reason = reason;
+  error.field = field;
+  return error;
+}
+
+function validateEvidenceText(value, field) {
+  if (CONTROL_OR_LINE_SEPARATOR_PATTERN.test(value)) {
+    throw invalidEvidenceText(field, 'CONTROL_CHARACTER');
+  }
+  if ([...value].length > MAX_EVIDENCE_TEXT_LENGTH) {
+    throw invalidEvidenceText(field, 'TEXT_TOO_LONG');
+  }
+  if (FORBIDDEN_ASSURANCE_PATTERN.test(value)) {
+    throw invalidEvidenceText(field, 'FORBIDDEN_ASSURANCE_CLAIM');
+  }
+  return value;
+}
+
+function validateJsonEvidenceText(value, label, seen = new WeakSet()) {
+  if (typeof value === 'string') {
+    validateEvidenceText(value, label);
+    return;
+  }
+  if (value === null || typeof value !== 'object' || seen.has(value)) return;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => validateJsonEvidenceText(item, `${label}[${index}]`, seen));
+    return;
+  }
+  Object.entries(value).forEach(([key, item], index) => {
+    validateEvidenceText(key, `${label} key[${index}]`);
+    validateJsonEvidenceText(item, `${label}.${key}`, seen);
+  });
+}
+
 function requireString(value, label) {
   if (typeof value !== 'string' || !value.trim()) throw new TypeError(`${label} must be a nonblank string`);
-  return value;
+  return validateEvidenceText(value, label);
 }
 
 function requireArray(value, label) {
@@ -644,6 +685,14 @@ function deriveOutcome({ exitCode, stopCondition, relations, validation, mutatio
 /** Build a deterministic machine evidence envelope from stored run observations. */
 export function buildEvidence(context) {
   if (!isPlainObject(context)) throw new TypeError('context must be an object');
+  const warnings = requireArray(context.warnings, 'warnings').map((item) => requireString(item, 'warning'));
+  const extraUntestedAreas = requireArray(context.untested_areas, 'untested_areas')
+    .map((item) => requireString(item, 'untested area'));
+  Object.entries(context).forEach(([key, value], index) => {
+    if (key === 'warnings' || key === 'untested_areas') return;
+    validateEvidenceText(key, `context key[${index}]`);
+    validateJsonEvidenceText(value, `context.${key}`);
+  });
   const contract = validateContract(context.contract);
   if (!isPlainObject(context.source_sets)) throw new TypeError('source_sets must be an object');
   if (!isPlainObject(context.evaluation)) throw new TypeError('evaluation must be an object');
@@ -677,9 +726,6 @@ export function buildEvidence(context) {
     .filter((result) => result.counterexample !== null && result.counterexample !== undefined)
     .map((result) => cloneCanonical(result.counterexample))
     .sort(compareRecords);
-  const warnings = requireArray(context.warnings, 'warnings').map((item) => requireString(item, 'warning'));
-  const extraUntestedAreas = requireArray(context.untested_areas, 'untested_areas')
-    .map((item) => requireString(item, 'untested area'));
   const untestedAreas = [...MANDATORY_UNTESTED_AREAS, ...extraUntestedAreas]
     .filter((item, index, items) => items.indexOf(item) === index);
   const violations = requireArray(context.evaluation.violations, 'evaluation.violations')
@@ -712,7 +758,7 @@ export function buildEvidence(context) {
     violations,
     adapterErrors,
   });
-  return {
+  const envelope = {
     schema_version: 'gateproof-evidence.v1',
     run_id: runId,
     command_mode: requireString(context.mode, 'mode'),
@@ -751,25 +797,49 @@ export function buildEvidence(context) {
     human_attestation: { status: 'not-recorded', owner: 'named-human' },
     conclusion: outcome.status === 'clean' ? BOUNDED_CONCLUSION : null,
   };
+  validateJsonEvidenceText(envelope, 'envelope');
+  return envelope;
 }
 
 function markdownCell(value) {
-  return String(value).replaceAll('|', '\\|').replaceAll('`', '\\`').replaceAll('\n', ' ');
+  return markdownText(value);
+}
+
+function markdownText(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replace(/([\\`*[\]{}#|~])/g, '\\$1')
+    .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '\\_');
+}
+
+function markdownCode(value) {
+  const source = String(value);
+  const longestRun = Math.max(0, ...(source.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(longestRun + 1);
+  const needsPadding = source.startsWith('`') || source.endsWith('`')
+    || (source.startsWith(' ') && source.endsWith(' '));
+  return `${fence}${needsPadding ? ' ' : ''}${source}${needsPadding ? ' ' : ''}${fence}`;
 }
 
 function members(values) {
   return values.length ? values.join(', ') : '(none)';
 }
 
+function markdownMembers(values) {
+  return markdownText(members(values));
+}
+
 function sourceManifestSection(title, sourceSetRecord) {
   return [
     `### ${title}`,
     '',
-    `Files recorded: ${sourceSetRecord.coverage.denominator} (${members(sourceSetRecord.coverage.members)})`,
+    `Files recorded: ${sourceSetRecord.coverage.denominator} (${markdownMembers(sourceSetRecord.coverage.members)})`,
     '',
     '| Path | SHA-256 |',
     '|---|---|',
-    ...sourceSetRecord.manifest.map((entry) => `| ${markdownCell(entry.path)} | \`${entry.sha256}\` |`),
+    ...sourceSetRecord.manifest.map((entry) => `| ${markdownCell(entry.path)} | ${markdownCode(entry.sha256)} |`),
     '',
   ];
 }
@@ -795,7 +865,7 @@ export function renderAssuranceCase(envelope) {
     '',
     'No affirmative assurance claim is emitted for this run.',
     '',
-    `Failure reasons: ${members(envelope.outcome.failure_reasons)}`,
+    `Failure reasons: ${markdownMembers(envelope.outcome.failure_reasons)}`,
     '',
   ];
   const lines = [
@@ -803,32 +873,32 @@ export function renderAssuranceCase(envelope) {
     '',
     '## Recorded run',
     '',
-    `- Run ID: \`${envelope.run_id}\``,
-    `- Timestamp: \`${envelope.timestamp}\``,
-    `- Command mode: \`${envelope.command_mode}\``,
-    `- Stop condition: \`${envelope.stop_condition}\` (exit ${envelope.exit_code})`,
-    `- Run outcome: \`${envelope.outcome.status}\``,
-    `- Contract: \`${envelope.contract.contract_id}\` v\`${envelope.contract.contract_version}\``,
-    `- Fixture domain: \`${envelope.contract.fixture_domain}\``,
+    `- Run ID: ${markdownCode(envelope.run_id)}`,
+    `- Timestamp: ${markdownCode(envelope.timestamp)}`,
+    `- Command mode: ${markdownCode(envelope.command_mode)}`,
+    `- Stop condition: ${markdownCode(envelope.stop_condition)} (exit ${envelope.exit_code})`,
+    `- Run outcome: ${markdownCode(envelope.outcome.status)}`,
+    `- Contract: ${markdownCode(envelope.contract.contract_id)} v${markdownCode(envelope.contract.contract_version)}`,
+    `- Fixture domain: ${markdownCode(envelope.contract.fixture_domain)}`,
     '',
     'This report records finite observations against the declared GateProof contract. Supplied evidence truth and human judgment remain outside this run.',
     '',
     '## Implementation snapshot',
     '',
-    `- Snapshot contract version: \`${snapshot.contract_version}\``,
-    `- Weights: ${Object.entries(snapshot.weights).map(([name, value]) => `${name}=\`${value}\``).join(', ')}`,
-    `- Apply threshold: \`${snapshot.apply_threshold}\``,
-    `- Consider floor: \`${snapshot.consider_floor}\``,
-    `- Gate zero: \`${snapshot.gate_zero}\``,
-    `- Unsettled fields: ${members(snapshot.unsettled)}`,
+    `- Snapshot contract version: ${markdownCode(snapshot.contract_version)}`,
+    `- Weights: ${Object.entries(snapshot.weights).map(([name, value]) => `${markdownText(name)}=${markdownCode(value)}`).join(', ')}`,
+    `- Apply threshold: ${markdownCode(snapshot.apply_threshold)}`,
+    `- Consider floor: ${markdownCode(snapshot.consider_floor)}`,
+    `- Gate zero: ${markdownCode(snapshot.gate_zero)}`,
+    `- Unsettled fields: ${markdownMembers(snapshot.unsettled)}`,
     '',
     '## Recorded case definition',
     '',
-    `- Definition fingerprint: \`${envelope.case_definition.definition.fingerprint}\``,
-    `- Base roles recorded: ${envelope.case_definition.base_domain.denominator} (${members(envelope.case_definition.base_domain.members)})`,
-    `- Relation pairs recorded: ${envelope.case_definition.relation_domain.denominator} (${members(envelope.case_definition.relation_domain.members)})`,
+    `- Definition fingerprint: ${markdownCode(envelope.case_definition.definition.fingerprint)}`,
+    `- Base roles recorded: ${envelope.case_definition.base_domain.denominator} (${markdownMembers(envelope.case_definition.base_domain.members)})`,
+    `- Relation pairs recorded: ${envelope.case_definition.relation_domain.denominator} (${markdownMembers(envelope.case_definition.relation_domain.members)})`,
     `- Mutation ranking witnesses recorded: ${envelope.case_definition.mutation_witness_domain.denominator}`,
-    `- Mutation ranking witness fingerprint: \`${envelope.case_definition.mutation_witness_domain.fingerprint}\``,
+    `- Mutation ranking witness fingerprint: ${markdownCode(envelope.case_definition.mutation_witness_domain.fingerprint)}`,
     '',
     ...claimSection,
     '## Relation observations',
@@ -841,8 +911,8 @@ export function renderAssuranceCase(envelope) {
     '',
     '## Validation observations',
     '',
-    `Validation cases exercised: ${envelope.validation.exercised.denominator} (${members(envelope.validation.exercised.members)})`,
-    `Declared invalid cases passed: ${envelope.validation.reconciliation.passed.numerator}/${envelope.validation.reconciliation.passed.denominator} (${members(envelope.validation.reconciliation.passed.members)})`,
+    `Validation cases exercised: ${envelope.validation.exercised.denominator} (${markdownMembers(envelope.validation.exercised.members)})`,
+    `Declared invalid cases passed: ${envelope.validation.reconciliation.passed.numerator}/${envelope.validation.reconciliation.passed.denominator} (${markdownMembers(envelope.validation.reconciliation.passed.members)})`,
     `Validation reconciliation: ${envelope.validation.reconciliation.complete ? 'complete' : 'failed'}`,
     '',
     '| Class | Observations | Named case members | Observed responses |',
@@ -863,12 +933,12 @@ export function renderAssuranceCase(envelope) {
     '',
     '## Trace reconciliation',
     '',
-    `- Trace observations held: ${envelope.trace_reconciliation.held.numerator}/${envelope.trace_reconciliation.held.denominator} (${members(envelope.trace_reconciliation.observation_members)})`,
-    `- Trace reconciliation tolerance: \`${envelope.trace_reconciliation.tolerance}\``,
+    `- Trace observations held: ${envelope.trace_reconciliation.held.numerator}/${envelope.trace_reconciliation.held.denominator} (${markdownMembers(envelope.trace_reconciliation.observation_members)})`,
+    `- Trace reconciliation tolerance: ${markdownCode(envelope.trace_reconciliation.tolerance)}`,
     '',
     '## Production violations',
     '',
-    `Violations recorded: ${envelope.violation_summary.denominator} (${members(envelope.violation_summary.members)})`,
+    `Violations recorded: ${envelope.violation_summary.denominator} (${markdownMembers(envelope.violation_summary.members)})`,
     '',
     '| Rule | Case | Detail |',
     '|---|---|---|',
@@ -878,7 +948,7 @@ export function renderAssuranceCase(envelope) {
     '',
     '## Adapter errors',
     '',
-    `Adapter errors recorded: ${envelope.adapter_error_summary.denominator} (${members(envelope.adapter_error_summary.members)})`,
+    `Adapter errors recorded: ${envelope.adapter_error_summary.denominator} (${markdownMembers(envelope.adapter_error_summary.members)})`,
     '',
     '| Rule | Case | Error code |',
     '|---|---|---|',
@@ -888,10 +958,10 @@ export function renderAssuranceCase(envelope) {
     '',
     '## Mutation challenge',
     '',
-    `${envelope.outcome.status === 'clean' ? 'Mutations caught' : 'Mutations killed'}: ${envelope.mutations.summary.numerator}/${envelope.mutations.summary.denominator} (${members(envelope.mutations.summary.members)})`,
+    `${envelope.outcome.status === 'clean' ? 'Mutations caught' : 'Mutations killed'}: ${envelope.mutations.summary.numerator}/${envelope.mutations.summary.denominator} (${markdownMembers(envelope.mutations.summary.members)})`,
     '',
-    `Survivors: ${members(envelope.mutations.summary.survivors)}`,
-    `Missing declared mutation results: ${members(envelope.mutations.declared_coverage.missing_members)}`,
+    `Survivors: ${markdownMembers(envelope.mutations.summary.survivors)}`,
+    `Missing declared mutation results: ${markdownMembers(envelope.mutations.declared_coverage.missing_members)}`,
     '',
     '| Mutation | State | Targeted rules |',
     '|---|---|---|',
@@ -901,8 +971,8 @@ export function renderAssuranceCase(envelope) {
     '',
     '### Mutation evidence errors',
     '',
-    `Mutation violation records reviewed: ${envelope.mutations.mutation_violation_review.denominator} (${members(envelope.mutations.mutation_violation_review.members)})`,
-    `Semantic mutation violations: ${envelope.mutations.semantic_mutation_violations.denominator} (${members(envelope.mutations.semantic_mutation_violations.members)})`,
+    `Mutation violation records reviewed: ${envelope.mutations.mutation_violation_review.denominator} (${markdownMembers(envelope.mutations.mutation_violation_review.members)})`,
+    `Semantic mutation violations: ${envelope.mutations.semantic_mutation_violations.denominator} (${markdownMembers(envelope.mutations.semantic_mutation_violations.members)})`,
     `Mutation evidence errors: ${envelope.mutations.mutation_evidence_errors.length}`,
     '',
     '| Mutation | Violation index | Rule | Case | Error codes | Reasons |',
@@ -916,7 +986,7 @@ export function renderAssuranceCase(envelope) {
     '## Canonical counterexamples',
     '',
     ...(envelope.counterexamples.length ? envelope.counterexamples.map((item) => (
-      `- \`${item.mutation_id}\`: \`${item.case_id}\` (${item.fixture_class}, ${item.value_class}; declared domain \`${item.declared_domain}\`)`
+      `- ${markdownCode(item.mutation_id)}: ${markdownCode(item.case_id)} (${markdownText(item.fixture_class)}, ${markdownText(item.value_class)}; declared domain ${markdownCode(item.declared_domain)})`
     )) : ['- None recorded.']),
     '',
     '## Verified-versus-inferred boundary',
@@ -935,37 +1005,37 @@ export function renderAssuranceCase(envelope) {
     '',
     '## Fingerprints',
     '',
-    ...Object.entries(envelope.fingerprints).map(([name, fingerprint]) => `- ${name}: \`${fingerprint}\``),
+    ...Object.entries(envelope.fingerprints).map(([name, fingerprint]) => `- ${markdownText(name)}: ${markdownCode(fingerprint)}`),
     '',
     ...sourceManifestSection('Production source manifest', envelope.source_sets.production),
     ...sourceManifestSection('Verifier source manifest', envelope.source_sets.verifier),
     '## Environment and Git',
     '',
-    `- Node: \`${envelope.environment.node_version}\``,
-    `- Platform: \`${envelope.environment.platform}\` / \`${envelope.environment.arch}\``,
+    `- Node: ${markdownCode(envelope.environment.node_version)}`,
+    `- Platform: ${markdownCode(envelope.environment.platform)} / ${markdownCode(envelope.environment.arch)}`,
   ];
   if (envelope.git.available) {
     lines.push(
-      `- Git commit: \`${envelope.git.commit}\``,
-      `- Git tracked-worktree state: \`${envelope.git.tracked_worktree_state}\``,
-      `- Git changed paths: ${members(envelope.git.changed_paths)}`,
+      `- Git commit: ${markdownCode(envelope.git.commit)}`,
+      `- Git tracked-worktree state: ${markdownCode(envelope.git.tracked_worktree_state)}`,
+      `- Git changed paths: ${markdownMembers(envelope.git.changed_paths)}`,
     );
   } else {
-    lines.push(`- Git: unavailable (${envelope.git.reason})`);
+    lines.push(`- Git: unavailable (${markdownText(envelope.git.reason)})`);
   }
   lines.push(
     '',
     '## Warnings',
     '',
-    ...(envelope.warnings.length ? envelope.warnings.map((item) => `- ${item}`) : ['- None recorded.']),
+    ...(envelope.warnings.length ? envelope.warnings.map((item) => `- ${markdownText(item)}`) : ['- None recorded.']),
     '',
     '## Untested areas',
     '',
-    ...(envelope.untested_areas.length ? envelope.untested_areas.map((item) => `- ${item}`) : ['- None recorded.']),
+    ...(envelope.untested_areas.length ? envelope.untested_areas.map((item) => `- ${markdownText(item)}`) : ['- None recorded.']),
     '',
     '## Human attestation',
     '',
-    `Human attestation: \`${envelope.human_attestation.status}\` (owner: \`${envelope.human_attestation.owner}\`).`,
+    `Human attestation: ${markdownCode(envelope.human_attestation.status)} (owner: ${markdownCode(envelope.human_attestation.owner)}).`,
     '',
     ...(envelope.conclusion ? [
       '## Bounded conclusion',
@@ -979,7 +1049,62 @@ export function renderAssuranceCase(envelope) {
       '',
     ]),
   );
-  return lines.join('\n');
+  const markdown = lines.join('\n');
+  validateRenderedAssuranceCase(envelope, markdown);
+  return markdown;
+}
+
+function validateRenderedAssuranceCase(envelope, markdown) {
+  const commonHeadings = [
+    '# GateProof assurance case',
+    '## Recorded run',
+    '## Implementation snapshot',
+    '## Recorded case definition',
+  ];
+  const tailHeadings = [
+    '## Relation observations',
+    '## Validation observations',
+    '### Validation reconciliation failures',
+    '## Trace reconciliation',
+    '## Production violations',
+    '## Adapter errors',
+    '## Mutation challenge',
+    '### Mutation evidence errors',
+    '## Canonical counterexamples',
+    '## Verified-versus-inferred boundary',
+    '## Fingerprints',
+    '### Production source manifest',
+    '### Verifier source manifest',
+    '## Environment and Git',
+    '## Warnings',
+    '## Untested areas',
+    '## Human attestation',
+  ];
+  const clean = envelope.outcome.status === 'clean';
+  const expectedHeadings = [
+    ...commonHeadings,
+    clean ? '## Claim, evidence, and limit' : '## Failure status',
+    ...tailHeadings,
+    clean ? '## Bounded conclusion' : '## Conclusion status',
+  ];
+  const observedHeadings = markdown.split('\n').filter((line) => /^#{1,3} /.test(line));
+  if (canonicalJson(observedHeadings) !== canonicalJson(expectedHeadings)) {
+    throw harnessError('MARKDOWN_SECTION_STRUCTURE_MISMATCH');
+  }
+  if (FORBIDDEN_ASSURANCE_PATTERN.test(markdown)) {
+    throw harnessError('FORBIDDEN_ASSURANCE_CLAIM');
+  }
+  const boundedConclusionCount = markdown.split(BOUNDED_CONCLUSION).length - 1;
+  const expectedEnding = clean
+    ? `## Bounded conclusion\n\n${BOUNDED_CONCLUSION}\n`
+    : '## Conclusion status\n\nNo clean conclusion emitted for this failed run.\n';
+  if (boundedConclusionCount !== (clean ? 1 : 0) || !markdown.endsWith(expectedEnding)) {
+    throw harnessError('MARKDOWN_CONCLUSION_MISMATCH');
+  }
+  const agreementTokens = [envelope.run_id, ...Object.values(envelope.fingerprints)];
+  if (agreementTokens.some((token) => !markdown.includes(String(token)))) {
+    throw harnessError('MARKDOWN_ENVELOPE_AGREEMENT_MISMATCH');
+  }
 }
 
 function harnessError(reason, cause = undefined) {
@@ -991,6 +1116,16 @@ function harnessError(reason, cause = undefined) {
 
 function verifyEnvelopeIntegrity(envelope) {
   if (!isPlainObject(envelope)) throw harnessError('INVALID_ENVELOPE');
+  try {
+    validateJsonEvidenceText(envelope, 'envelope');
+    requireArray(envelope.warnings, 'warnings').forEach((item) => requireString(item, 'warning'));
+    requireArray(envelope.untested_areas, 'untested_areas')
+      .forEach((item) => requireString(item, 'untested area'));
+  } catch (error) {
+    throw harnessError(error?.code === 'INVALID_EVIDENCE_TEXT'
+      ? 'INVALID_EVIDENCE_TEXT'
+      : 'INVALID_ENVELOPE_TEXT', error);
+  }
   const contract = validateContract(envelope.contract);
   const rebuiltProductionSources = sourceSet(envelope.source_sets?.production?.manifest, 'production');
   const rebuiltVerifierSources = sourceSet(envelope.source_sets?.verifier?.manifest, 'verifier');
