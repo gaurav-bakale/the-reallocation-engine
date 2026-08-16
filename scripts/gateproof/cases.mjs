@@ -112,11 +112,12 @@ function generateGrid() {
   return roles;
 }
 
-function generateBoundaryRole(boundaryId, targetComposite, weights) {
+function generateBoundaryRole(boundaryId, targetComposite, weights, allocationOrder) {
   const role = roleTemplate(`boundary-${boundaryId}`);
   let remaining = targetComposite;
-  for (const factor of Object.keys(weights)) role[factor].p = 0;
-  for (const [factor, weight] of Object.entries(weights)) {
+  for (const factor of allocationOrder) role[factor].p = 0;
+  for (const factor of allocationOrder) {
+    const weight = weights[factor];
     if (weight <= 0 || remaining <= Number.EPSILON) continue;
     const value = Math.min(1, remaining / weight);
     role[factor].p = value;
@@ -227,10 +228,12 @@ export function generateCases(contract) {
     { boundary_id: 'consider-floor', composite: contract.implementation_snapshot.consider_floor },
     { boundary_id: 'apply-threshold', composite: contract.implementation_snapshot.apply_threshold },
   ];
+  const boundaryAllocationOrder = Object.keys(contract.implementation_snapshot.weights).sort();
   const definitionWithoutFingerprint = {
     fixture_domain: contract.fixture_domain,
     representative_values: clone(REPRESENTATIVE_VALUES),
     recommendation_boundaries: recommendationBoundaries,
+    boundary_allocation_order: boundaryAllocationOrder,
     transformation_order: [...TRANSFORMATION_ORDER],
     named_fixture_fingerprint: namedFixtureFingerprint,
   };
@@ -239,7 +242,7 @@ export function generateCases(contract) {
     fingerprint: sha256(definitionWithoutFingerprint),
   };
   const boundaryRoles = recommendationBoundaries.map(({ boundary_id: boundaryId, composite }) => (
-    generateBoundaryRole(boundaryId, composite, contract.implementation_snapshot.weights)
+    generateBoundaryRole(boundaryId, composite, contract.implementation_snapshot.weights, boundaryAllocationOrder)
   ));
   const base = [...boundaryRoles, ...named, ...generateGrid()].sort((left, right) => left.role_id.localeCompare(right.role_id));
   return { base, pairs: generateRelationPairs(named, contract), definition };

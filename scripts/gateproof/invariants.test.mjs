@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
 
-import { loadContract } from './contract.mjs';
+import { loadContract, sha256 } from './contract.mjs';
 import { generateCases, loadNamedCases } from './cases.mjs';
 import { evaluateAdapter } from './invariants.mjs';
 import { scoreRoles } from '../score/role-scorer-core.mjs';
@@ -132,6 +132,7 @@ test('case generation and its definition fingerprint are stable', () => {
     { boundary_id: 'consider-floor', composite: 0.2 },
     { boundary_id: 'apply-threshold', composite: 0.3 },
   ]);
+  assert.deepEqual(first.definition.boundary_allocation_order, ['fit', 'role_quality', 'sponsorship']);
   for (const { boundary_id: boundaryId, composite } of first.definition.recommendation_boundaries) {
     const role = first.base.find((candidate) => candidate.role_id === `boundary-${boundaryId}`);
     assert.ok(role, `missing ${boundaryId} witness`);
@@ -141,6 +142,22 @@ test('case generation and its definition fingerprint are stable', () => {
   }
   assert.deepEqual([...first.base].map((role) => role.role_id), [...first.base].map((role) => role.role_id).sort());
   assert.deepEqual([...first.pairs].map((pair) => pair.relation_id), [...first.pairs].map((pair) => pair.relation_id).sort());
+});
+
+test('boundary allocation and fingerprints do not depend on contract weight insertion order', () => {
+  const reorderedContract = structuredClone(contract);
+  reorderedContract.implementation_snapshot.weights = {
+    fit: contract.implementation_snapshot.weights.fit,
+    role_quality: contract.implementation_snapshot.weights.role_quality,
+    sponsorship: contract.implementation_snapshot.weights.sponsorship,
+  };
+  const canonicalCases = generateCases(contract);
+  const reorderedCases = generateCases(reorderedContract);
+  const boundaryRoles = (cases) => cases.base.filter((role) => role.role_id.startsWith('boundary-'));
+
+  assert.deepEqual(boundaryRoles(reorderedCases), boundaryRoles(canonicalCases));
+  assert.equal(sha256(reorderedCases.base), sha256(canonicalCases.base));
+  assert.equal(reorderedCases.definition.fingerprint, canonicalCases.definition.fingerprint);
 });
 
 test('generated relation witnesses have unique stable identifiers', () => {
@@ -281,6 +298,37 @@ test('G7 catches an adapter that drops a documented override and collapses the f
   assert.ok(violationIds(evaluation).has('G7'));
 });
 
+test('G7 catches closed-gate trace removal even when both compared outputs remove the same gate', () => {
+  const gateDroppingAdapter = mutateIndependent('closed-gate-trace-dropped', (output, roles) => {
+    output.roles.forEach((scored, index) => {
+      if (roles[index].liveness.factor === 0 || roles[index].timeline.factor === 0) {
+        scored.trace.gates = [];
+        scored.trace.gate_product = 0;
+      }
+    });
+    return output;
+  });
+  const evaluation = evaluateAdapter({ contract, cases: generateCases(contract), adapter: gateDroppingAdapter });
+
+  assert.ok(violationIds(evaluation).has('G7'));
+});
+
+test('G7 reports a stable violation when an adapter deletes the override field', () => {
+  const missingOverrideFieldAdapter = mutateIndependent('override-field-deleted', (output, roles) => {
+    output.roles.forEach((scored, index) => {
+      if (roles[index].override) delete scored.override;
+    });
+    return output;
+  });
+  let evaluation;
+
+  assert.doesNotThrow(() => {
+    evaluation = evaluateAdapter({ contract, cases: generateCases(contract), adapter: missingOverrideFieldAdapter });
+  });
+  assert.ok(violationIds(evaluation).has('G7'));
+  assert.ok(evaluation.violations.some((item) => item.rule_id === 'G7' && item.case_id === 'G7:documented-override'));
+});
+
 test('G8 catches missing, malformed, nonnumeric, nonfinite, and out-of-domain gate acceptance', () => {
   const missingIsHealthyAdapter = mutateIndependent(
     'missing-is-healthy',
@@ -398,6 +446,34 @@ test('G10 normalization ignores transient envelope formatting', () => {
   const evaluation = evaluateAdapter({ contract, cases: generateCases(contract), adapter: transientEnvelopeAdapter });
 
   assert.equal(evaluation.violations.filter((item) => item.rule_id === 'G10').length, 0);
+});
+
+test('duplicate adapter output role IDs produce stable violations and validation observations', () => {
+  const duplicateRoleAdapter = mutateIndependent('duplicate-output-role', (output) => {
+    if (output.roles.length) output.roles.push(structuredClone(output.roles[0]));
+    return output;
+  });
+  const first = evaluateAdapter({ contract, cases: generateCases(contract), adapter: duplicateRoleAdapter });
+  const second = evaluateAdapter({ contract, cases: generateCases(contract), adapter: duplicateRoleAdapter });
+
+  assert.ok(first.violations.length > 0);
+  assert.ok(first.validation_observations.some((item) => (
+    item.error_code === 'INVALID_ADAPTER_OUTPUT' && item.validation_class === 'duplicate-role-id'
+  )));
+  assert.deepEqual(first, second);
+});
+
+test('extra adapter output roles produce stable violations and validation observations', () => {
+  const extraRoleAdapter = mutateIndependent('extra-output-role', (output) => {
+    if (output.roles.length) output.roles.push({ ...structuredClone(output.roles[0]), role_id: 'unexpected-extra-role' });
+    return output;
+  });
+  const evaluation = evaluateAdapter({ contract, cases: generateCases(contract), adapter: extraRoleAdapter });
+
+  assert.ok(evaluation.violations.length > 0);
+  assert.ok(evaluation.validation_observations.some((item) => (
+    item.error_code === 'INVALID_ADAPTER_OUTPUT' && item.validation_class === 'unexpected-role-id'
+  )));
 });
 
 test('declared paired relations G1-G8 cannot pass with an empty witness set', () => {

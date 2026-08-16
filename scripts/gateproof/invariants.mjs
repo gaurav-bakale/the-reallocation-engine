@@ -14,7 +14,8 @@ const TRANSIENT_KEYS = new Set([
 ]);
 
 function ruleNumber(ruleId) {
-  return Number(ruleId.slice(1));
+  const match = /^G(\d+)$/.exec(ruleId);
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
 }
 
 function stableSort(items) {
@@ -51,6 +52,48 @@ function invoke(adapter, roles, profile = null) {
   }
 }
 
+function adapterOutputIssues(inputRoles, output) {
+  if (!isPlainObject(output)) return ['output-not-object'];
+  if (!Array.isArray(output.roles)) return ['roles-not-array'];
+  const issues = [];
+  if (output.roles.length !== inputRoles.length) issues.push('role-count-mismatch');
+  const expectedIds = inputRoles.map((role) => role?.role_id);
+  const outputIds = [];
+  for (const role of output.roles) {
+    if (!isPlainObject(role) || typeof role.role_id !== 'string' || !role.role_id.trim()) issues.push('invalid-role-id');
+    else outputIds.push(role.role_id);
+  }
+  if (new Set(outputIds).size !== outputIds.length) issues.push('duplicate-role-id');
+  const expectedSet = new Set(expectedIds);
+  const outputSet = new Set(outputIds);
+  if (outputIds.some((roleId) => !expectedSet.has(roleId))) issues.push('unexpected-role-id');
+  if (expectedIds.some((roleId) => !outputSet.has(roleId))) issues.push('missing-role-id');
+  return [...new Set(issues)].sort();
+}
+
+function outputValidatedAdapter(adapter, validationObservations) {
+  let invocationNumber = 0;
+  return (args) => {
+    invocationNumber += 1;
+    const output = adapter(args);
+    const issues = adapterOutputIssues(args.roles, output);
+    if (issues.length) {
+      for (const validationClass of issues) {
+        validationObservations.push({
+          rule_id: 'ADAPTER_OUTPUT',
+          case_id: `ADAPTER_OUTPUT:invocation-${String(invocationNumber).padStart(4, '0')}:${validationClass}`,
+          validation_class: validationClass,
+          error_code: 'INVALID_ADAPTER_OUTPUT',
+        });
+      }
+      const error = new Error('adapter output does not preserve input role cardinality and identity');
+      error.code = 'INVALID_ADAPTER_OUTPUT';
+      throw error;
+    }
+    return output;
+  };
+}
+
 function singleRoleResult(adapter, role) {
   const invocation = invoke(adapter, [role]);
   return { ...invocation, role: invocation.output ? observedRole(invocation.output, role.role_id) : null };
@@ -72,6 +115,11 @@ function approximatelyEqual(left, right, tolerance = TRACE_TOLERANCE) {
   return typeof left === 'number' && Number.isFinite(left)
     && typeof right === 'number' && Number.isFinite(right)
     && Math.abs(left - right) <= tolerance;
+}
+
+function canonicalEqual(left, right) {
+  if (left === undefined || right === undefined) return left === right;
+  return canonicalJson(left) === canonicalJson(right);
 }
 
 function sourceMap(trace) {
@@ -200,7 +248,20 @@ function evaluateG6(adapter, pairs, observations, violations) {
   }
 }
 
-function evaluateG7(adapter, pairs, observations, violations, validationObservations) {
+function closedGatesAreExplicit(contract, pair, baseScored, transformedScored) {
+  const closedFactors = Object.keys(contract.required_gates).filter((factor) => pair.base[factor]?.factor === 0);
+  return closedFactors.every((factor) => [
+    [baseScored, pair.base],
+    [transformedScored, pair.transformed],
+  ].every(([scored, input]) => {
+    const terms = Array.isArray(scored?.trace?.gates)
+      ? scored.trace.gates.filter((gate) => gate?.factor === factor)
+      : [];
+    return terms.length === 1 && terms[0].multiplier === 0 && terms[0].source === input[factor].source;
+  }));
+}
+
+function evaluateG7(contract, adapter, pairs, observations, violations, validationObservations) {
   for (const pair of pairs) {
     const id = caseId(pair);
     const blankReason = typeof pair.transformed.override?.reason === 'string' && !pair.transformed.override.reason.trim();
@@ -218,11 +279,13 @@ function evaluateG7(adapter, pairs, observations, violations, validationObservat
       && base.role?.composite === transformed.role?.composite
       && base.role?.machine_recommendation === transformed.role?.machine_recommendation
       && base.role?.reason === transformed.role?.reason
-      && canonicalJson(base.role?.trace) === canonicalJson(transformed.role?.trace);
+      && canonicalEqual(base.role?.trace, transformed.role?.trace);
     const documentedOverrideHeld = base.role?.override == null
-      && canonicalJson(transformed.role?.override) === canonicalJson(pair.transformed.override)
+      && isPlainObject(transformed.role?.override)
+      && canonicalEqual(transformed.role.override, pair.transformed.override)
       && transformed.role?.recommendation === pair.transformed.override.decision;
-    const held = machineIsolationHeld && documentedOverrideHeld;
+    const closedGateHeld = closedGatesAreExplicit(contract, pair, base.role, transformed.role);
+    const held = machineIsolationHeld && documentedOverrideHeld && closedGateHeld;
     record(observations, 'G7', id, held ? 'held' : 'violated');
     if (!held) violate(violations, 'G7', id, 'override was not preserved as a distinct final decision or altered machine-owned fields');
   }
@@ -372,19 +435,20 @@ export function evaluateAdapter({ contract, adapter, cases }) {
   const observations = [];
   const violations = [];
   const validationObservations = [];
+  const checkedAdapter = outputValidatedAdapter(adapter, validationObservations);
   const coveredPairs = pairedCoverage(contract, cases.pairs, observations, violations);
   const pairsFor = (ruleId) => coveredPairs.get(ruleId) ?? [];
 
-  if (declaredRuleIds.has('G1')) evaluateG1(adapter, pairsFor('G1'), observations, violations);
-  if (declaredRuleIds.has('G2')) evaluateG2(adapter, pairsFor('G2'), observations, violations);
-  if (declaredRuleIds.has('G3')) evaluateG3(contract, adapter, pairsFor('G3'), observations, violations);
-  if (declaredRuleIds.has('G4')) evaluateG4(adapter, pairsFor('G4'), observations, violations);
-  if (declaredRuleIds.has('G5')) evaluateG5(adapter, pairsFor('G5'), observations, violations);
-  if (declaredRuleIds.has('G6')) evaluateG6(adapter, pairsFor('G6'), observations, violations);
-  if (declaredRuleIds.has('G7')) evaluateG7(adapter, pairsFor('G7'), observations, violations, validationObservations);
-  if (declaredRuleIds.has('G8')) evaluateG8(adapter, pairsFor('G8'), observations, violations, validationObservations);
-  if (declaredRuleIds.has('G9')) evaluateG9(contract, adapter, cases.base, observations, violations);
-  if (declaredRuleIds.has('G10')) evaluateG10(adapter, cases.base, observations, violations);
+  if (declaredRuleIds.has('G1')) evaluateG1(checkedAdapter, pairsFor('G1'), observations, violations);
+  if (declaredRuleIds.has('G2')) evaluateG2(checkedAdapter, pairsFor('G2'), observations, violations);
+  if (declaredRuleIds.has('G3')) evaluateG3(contract, checkedAdapter, pairsFor('G3'), observations, violations);
+  if (declaredRuleIds.has('G4')) evaluateG4(checkedAdapter, pairsFor('G4'), observations, violations);
+  if (declaredRuleIds.has('G5')) evaluateG5(checkedAdapter, pairsFor('G5'), observations, violations);
+  if (declaredRuleIds.has('G6')) evaluateG6(checkedAdapter, pairsFor('G6'), observations, violations);
+  if (declaredRuleIds.has('G7')) evaluateG7(contract, checkedAdapter, pairsFor('G7'), observations, violations, validationObservations);
+  if (declaredRuleIds.has('G8')) evaluateG8(checkedAdapter, pairsFor('G8'), observations, violations, validationObservations);
+  if (declaredRuleIds.has('G9')) evaluateG9(contract, checkedAdapter, cases.base, observations, violations);
+  if (declaredRuleIds.has('G10')) evaluateG10(checkedAdapter, cases.base, observations, violations);
 
   return {
     adapter_id: adapter.adapter_id || adapter.name || 'anonymous-adapter',

@@ -212,3 +212,13 @@ private emails, or sensitive application notes.
 - **Commands:** `node --test scripts/gateproof/invariants.test.mjs scripts/score/role-scorer.test.mjs`; `node scripts/conformance.mjs scripts/gateproof scripts/score`; `git diff --check`.
 - **Result:** 44/44 focused tests passed; 11/11 files conformed; diff check clean. G4 remains numeric-composite-only, and Task 3 scorer behavior remains covered by its unchanged integration tests.
 - **Open:** machine evidence remains bounded to the declared synthetic domain; human adequacy and Task 5 mutation challenge remain separate gates.
+
+## 2026-08-16 — GateProof Task 4 review round 2 corrective run
+
+- **Correction to round 1:** boundary-role allocation still depended on JSON weight-key insertion order; G7 could accept identical closed-gate trace deletion and could throw on a deleted override field; adapter outputs were not checked for duplicate, extra, or missing roles.
+- **TDD red:** the first aggregate run passed 24 and failed 5 of 29 invariant tests. The reordered-contract test initially used an order that did not change allocation, so it was corrected to put `fit` first and then observed failing independently before implementation.
+- **Repairs:** canonical sorted factor allocation is recorded in and fingerprinted by the case definition; G7 requires explicit zero multiplier plus input source in both closed-gate outputs and handles absent override fields as violations; a central adapter boundary validates every return for exact cardinality and unique identity-set equality, recording stable `INVALID_ADAPTER_OUTPUT` observations.
+- **Domain:** 440 base roles and 48 relation pairs unchanged; revised base SHA-256 `4391120603518e2f90c3cb3132333735717082c560359ad07638c634e62f7d6a`; revised case-definition SHA-256 `be82f08152ced4b941c6ed1ee913b9aa5a99348fb88b03a1772c6cd5be75c8cf`.
+- **Commands:** `node --test scripts/gateproof/invariants.test.mjs scripts/score/role-scorer.test.mjs`; `node scripts/conformance.mjs scripts/gateproof scripts/score`; `git diff --check`.
+- **Result:** 49/49 focused tests passed; 11/11 files conformed; diff check clean. Prior G1–G10 repairs, independent fake adapters, G4 composite-only behavior, and Task 3 scorer tests remain intact.
+- **Open:** machine evidence remains bounded to the declared synthetic domain; human adequacy and Task 5 mutation challenge remain separate gates.
