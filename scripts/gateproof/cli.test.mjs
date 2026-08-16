@@ -14,6 +14,8 @@ import { scoreRoles } from '../score/role-scorer-core.mjs';
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const COPY_PATHS = [
+  'recipes/gateproof.card.md',
+  'recipes/gateproof.md',
   'recipes/contracts/role-scorer-gates.v1.json',
   'scripts/gateproof/audit.mjs',
   'scripts/gateproof/cases.mjs',
@@ -169,7 +171,6 @@ test('--check exits 0, reports bounded relation evidence, and leaves the complet
     assert.match(result.stdout, /Contract version: 1\.0\.0/);
     assert.match(result.stdout, /Production fingerprint: [a-f0-9]{12}/);
     for (let rule = 1; rule <= 10; rule += 1) assert.match(result.stdout, new RegExp(`G${rule}: \\d+ observations`));
-    assert.match(result.stdout, /Linked recipe\/card versions: provisional until Task 8 artifacts exist/);
     assert.match(result.stdout, /No declared contract violation was observed over this recorded run domain\./);
     assertBoundedStdout(result.stdout, 16);
     assert.deepEqual(repositoryTreeManifest(root), before);
@@ -593,6 +594,77 @@ test('a linked recipe version mismatch exits 5 before evaluation', async () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+const INVALID_LINKED_ARTIFACTS = [
+  ['missing recipe', 'recipes/gateproof.md', (artifactPath) => fs.unlinkSync(artifactPath)],
+  ['missing card', 'recipes/gateproof.card.md', (artifactPath) => fs.unlinkSync(artifactPath)],
+  ['no opening frontmatter', 'recipes/gateproof.md', (artifactPath) => {
+    fs.writeFileSync(artifactPath, 'status: DRAFT\ncontract_version: 1.0.0\n');
+  }],
+  ['no closing frontmatter', 'recipes/gateproof.md', (artifactPath) => {
+    fs.writeFileSync(artifactPath, '---\nstatus: DRAFT\ncontract_version: 1.0.0\n');
+  }],
+  ['missing contract version', 'recipes/gateproof.md', (artifactPath) => {
+    fs.writeFileSync(artifactPath, '---\nstatus: DRAFT\n---\n');
+  }],
+  ['blank contract version', 'recipes/gateproof.md', (artifactPath) => {
+    fs.writeFileSync(artifactPath, '---\nstatus: DRAFT\ncontract_version:   \n---\n');
+  }],
+  ['duplicate contract version', 'recipes/gateproof.md', (artifactPath) => {
+    fs.writeFileSync(artifactPath, '---\ncontract_version: 1.0.0\ncontract_version: 9.0.0\n---\n');
+  }],
+  ['body-only contract version', 'recipes/gateproof.md', (artifactPath) => {
+    fs.writeFileSync(artifactPath, '---\nstatus: DRAFT\n---\n\ncontract_version: 1.0.0\n');
+  }],
+  ['malformed frontmatter', 'recipes/gateproof.md', (artifactPath) => {
+    fs.writeFileSync(artifactPath, '---\nstatus DRAFT\ncontract_version: 1.0.0\n---\n');
+  }],
+  ['version mismatch', 'recipes/gateproof.md', (artifactPath) => {
+    fs.writeFileSync(artifactPath, '---\nstatus: DRAFT\ncontract_version: 9.0.0\n---\n');
+  }],
+];
+
+for (const [label, relativePath, mutate] of INVALID_LINKED_ARTIFACTS) {
+  test(`${label} is contract drift in API and process modes without audit publication`, async () => {
+    const root = makeRepositoryCopy();
+    const output = makeOutputDirs();
+    try {
+      mutate(path.join(root, relativePath));
+
+      const check = await runGateProof({ mode: 'check', root, now: FIXED_NOW });
+      assert.equal(check.exitCode, 5);
+      assert.equal(check.stopCondition, 'CONTRACT_DRIFT');
+      assert.doesNotMatch(check.stdout, /No declared contract violation/);
+
+      const audit = await runGateProof({
+        mode: 'audit',
+        root,
+        logsDir: output.logsDir,
+        reportsDir: output.reportsDir,
+        now: FIXED_NOW,
+      });
+      assert.equal(audit.exitCode, 5);
+      assert.equal(audit.stopCondition, 'CONTRACT_DRIFT');
+      assert.doesNotMatch(audit.stdout, /No declared contract violation/);
+      assert.deepEqual(fs.readdirSync(output.logsDir), []);
+      assert.deepEqual(fs.readdirSync(output.reportsDir), []);
+
+      const processResult = spawnSync(
+        process.execPath,
+        [path.join(root, 'scripts/gateproof/cli.mjs'), '--audit'],
+        { cwd: root, encoding: 'utf8' },
+      );
+      assert.equal(processResult.status, 5, processResult.stderr);
+      assert.equal(processResult.stderr, '');
+      assert.equal(processResult.stdout, 'Stop condition: CONTRACT_DRIFT\n');
+      assert.equal(fs.existsSync(path.join(root, 'logs')), false);
+      assert.equal(fs.existsSync(path.join(root, 'reports/generated')), false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(output.root, { recursive: true, force: true });
+    }
+  });
+}
 
 test('an audit output collision exits 6 and preserves the first pair byte-for-byte', async () => {
   const root = makeRepositoryCopy();

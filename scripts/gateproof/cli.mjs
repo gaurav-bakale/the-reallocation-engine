@@ -8,7 +8,11 @@ import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { BOUNDED_CONCLUSION, verifyEvidencePair } from './audit.mjs';
-import { canonicalJson, validateContract } from './contract.mjs';
+import {
+  canonicalJson,
+  parseLinkedArtifactContractVersion,
+  validateContract,
+} from './contract.mjs';
 
 const MODULE_PATH = fs.realpathSync(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(path.dirname(MODULE_PATH), '../..');
@@ -258,24 +262,25 @@ async function loadRootRuntime(root, contractRuntime) {
   return { ...contractRuntime, audit, cases, invariants, mutations, core };
 }
 
-function artifactVersion(root, artifactPath, fallbackVersion) {
+function artifactVersion(root, artifactPath, parser) {
   const absolute = path.resolve(root, artifactPath);
-  if (!fs.existsSync(absolute)) return { version: fallbackVersion, provisional: true };
-  const source = fs.readFileSync(absolute, 'utf8');
-  const match = /^contract_version:\s*([^\s#]+)\s*(?:#.*)?$/m.exec(source);
-  return { version: match?.[1], provisional: false };
+  try {
+    return parser(fs.readFileSync(absolute, 'utf8'), artifactPath);
+  } catch {
+    return null;
+  }
 }
 
-function linkedVersions(root, contract, fixtureDomain) {
-  const recipe = artifactVersion(root, contract.linked_artifacts.recipe, contract.contract_version);
-  const card = artifactVersion(root, contract.linked_artifacts.card, contract.contract_version);
+function linkedVersions(
+  root,
+  contract,
+  fixtureDomain,
+  parser = parseLinkedArtifactContractVersion,
+) {
   return {
-    versions: {
-      recipe: recipe.version,
-      card: card.version,
-      fixture_domain: fixtureDomain,
-    },
-    provisional: recipe.provisional || card.provisional,
+    recipe: artifactVersion(root, contract.linked_artifacts.recipe, parser),
+    card: artifactVersion(root, contract.linked_artifacts.card, parser),
+    fixture_domain: fixtureDomain,
   };
 }
 
@@ -316,7 +321,6 @@ function summary({
   evaluation,
   exitCode,
   boundedConclusion,
-  provisionalLinks,
   mutationResults,
   evidencePaths,
 }) {
@@ -326,7 +330,6 @@ function summary({
     `Execution context: ${executionContext}`,
     ...relationLines(contract, evaluation),
   ];
-  if (provisionalLinks) lines.push('Linked recipe/card versions: provisional until Task 8 artifacts exist');
   if (mutationResults) {
     lines.push(...mutationResults.map((result) => `${result.mutation_id}: ${result.state}`));
   }
@@ -434,9 +437,14 @@ async function runGateProofInProcess(options = {}, internal = {}) {
   let links;
   let drift;
   try {
-    links = linkedVersions(root, contract, cases.definition.fixture_domain);
+    links = linkedVersions(
+      root,
+      contract,
+      cases.definition.fixture_domain,
+      contractApi.parseLinkedArtifactContractVersion,
+    );
     drift = invokeWithSourceCheck(root, sourceSets, () => (
-      contractApi.checkDrift(contract, implementationDescriptor(runtime.core), links.versions)
+      contractApi.checkDrift(contract, implementationDescriptor(runtime.core), links)
     ));
   } catch (error) {
     return stopped(EXIT_CODES.HARNESS_ERROR, { error });
@@ -475,7 +483,6 @@ async function runGateProofInProcess(options = {}, internal = {}) {
         evaluation,
         exitCode,
         boundedConclusion: runtime.audit.BOUNDED_CONCLUSION,
-        provisionalLinks: links.provisional,
       }),
     };
   }
@@ -516,9 +523,6 @@ async function runGateProofInProcess(options = {}, internal = {}) {
       git: gitMetadata(root),
       options: { mode: 'audit', mutation_challenge: true, execution_context: executionContext },
       warnings: [
-        ...(links.provisional
-          ? ['Linked recipe/card files are scheduled for Task 8; their contract versions are provisional in this Task 7 run.']
-          : []),
         ...(executionContext === INJECTED_EXECUTION_CONTEXT
           ? ['Execution context: injected-test-harness; this evidence is not a default production run.']
           : []),
@@ -574,7 +578,6 @@ async function runGateProofInProcess(options = {}, internal = {}) {
       evaluation,
       exitCode,
       boundedConclusion: runtime.audit.BOUNDED_CONCLUSION,
-      provisionalLinks: links.provisional,
       mutationResults,
       evidencePaths,
     }),
@@ -993,7 +996,6 @@ function expectedStdout(result, request) {
   if (![0, 3, 4].includes(result.exitCode)) {
     return `Stop condition: ${result.stopCondition}\n`;
   }
-  const links = linkedVersions(request.root, result.contract, result.contract.fixture_domain);
   return summary({
     contract: result.contract,
     productionFingerprint: result.sourceSets.production.fingerprint,
@@ -1001,7 +1003,6 @@ function expectedStdout(result, request) {
     evaluation: result.evaluation,
     exitCode: result.exitCode,
     boundedConclusion: BOUNDED_CONCLUSION,
-    provisionalLinks: links.provisional,
     mutationResults: request.mode === 'audit' ? result.mutationResults : undefined,
     evidencePaths: request.mode === 'audit' ? result.evidencePaths : undefined,
   });

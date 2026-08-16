@@ -54,6 +54,13 @@ function fail(message) {
   throw new TypeError(message);
 }
 
+function linkedArtifactFrontmatterError(label, reason) {
+  const error = new TypeError(`${label}: invalid linked-artifact frontmatter (${reason})`);
+  error.code = 'INVALID_LINKED_ARTIFACT_FRONTMATTER';
+  error.reason = reason;
+  return error;
+}
+
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 }
@@ -195,6 +202,44 @@ export function canonicalJson(value) {
 export function sha256(value) {
   const source = typeof value === 'string' ? value : canonicalJson(value);
   return createHash('sha256').update(source).digest('hex');
+}
+
+/** Parse one contract version from the strict leading flat-YAML frontmatter used by linked Markdown artifacts. */
+export function parseLinkedArtifactContractVersion(source, label = 'linked artifact') {
+  if (typeof source !== 'string') throw linkedArtifactFrontmatterError(label, 'SOURCE_NOT_TEXT');
+  const normalized = source.replaceAll('\r\n', '\n');
+  if (normalized.includes('\r')) throw linkedArtifactFrontmatterError(label, 'INVALID_LINE_ENDING');
+  const lines = normalized.split('\n');
+  if (lines[0] !== '---') throw linkedArtifactFrontmatterError(label, 'MISSING_OPENING_DELIMITER');
+  const closingIndex = lines.indexOf('---', 1);
+  if (closingIndex === -1) throw linkedArtifactFrontmatterError(label, 'MISSING_CLOSING_DELIMITER');
+
+  const keys = new Set();
+  let contractVersion;
+  for (const line of lines.slice(1, closingIndex)) {
+    if (line.trim() === '' || line.trimStart().startsWith('#')) continue;
+    if (/^[ \t]/.test(line)) throw linkedArtifactFrontmatterError(label, 'NON_FLAT_MAPPING');
+    const match = /^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]*(.*))?$/.exec(line);
+    if (!match) throw linkedArtifactFrontmatterError(label, 'MALFORMED_MAPPING_ENTRY');
+    const [, key, rawValue = ''] = match;
+    if (keys.has(key)) {
+      throw linkedArtifactFrontmatterError(
+        label,
+        key === 'contract_version' ? 'DUPLICATE_CONTRACT_VERSION' : 'DUPLICATE_KEY',
+      );
+    }
+    keys.add(key);
+    if (key !== 'contract_version') continue;
+    const value = rawValue.replace(/[ \t]+#.*$/, '').trim();
+    if (!/^[0-9A-Za-z][0-9A-Za-z.-]*$/.test(value)) {
+      throw linkedArtifactFrontmatterError(label, 'BLANK_OR_MALFORMED_CONTRACT_VERSION');
+    }
+    contractVersion = value;
+  }
+  if (contractVersion === undefined) {
+    throw linkedArtifactFrontmatterError(label, 'MISSING_CONTRACT_VERSION');
+  }
+  return contractVersion;
 }
 
 /** Compare text by raw UTF-8 bytes so canonical ordering never depends on process locale. */

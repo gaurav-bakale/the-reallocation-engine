@@ -9,6 +9,7 @@ import {
   checkDrift,
   fingerprintSourceSet,
   loadContract,
+  parseLinkedArtifactContractVersion,
   validateContract,
 } from './contract.mjs';
 
@@ -53,15 +54,6 @@ const valid = {
     card: 'recipes/gateproof.card.md',
   },
 };
-
-function frontmatterContractVersion(filePath) {
-  const source = fs.readFileSync(filePath, 'utf8');
-  const match = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(source);
-  assert.ok(match, `${filePath} must start with YAML frontmatter`);
-  const version = /^contract_version:\s*([^\s#]+)\s*(?:#.*)?$/m.exec(match[1]);
-  assert.ok(version, `${filePath} frontmatter must declare contract_version`);
-  return version[1];
-}
 
 test('canonical JSON ignores object insertion order', () => {
   assert.equal(canonicalJson({ b: 2, a: 1 }), canonicalJson({ a: 1, b: 2 }));
@@ -206,8 +198,14 @@ test('drift checker returns one mismatch when an implementation snapshot field i
 test('real recipe and card frontmatter match the contract and an in-memory mismatch is detected', () => {
   const storedContract = loadContract('recipes/contracts/role-scorer-gates.v1.json');
   const linkedVersions = {
-    recipe: frontmatterContractVersion(storedContract.linked_artifacts.recipe),
-    card: frontmatterContractVersion(storedContract.linked_artifacts.card),
+    recipe: parseLinkedArtifactContractVersion(
+      fs.readFileSync(storedContract.linked_artifacts.recipe, 'utf8'),
+      storedContract.linked_artifacts.recipe,
+    ),
+    card: parseLinkedArtifactContractVersion(
+      fs.readFileSync(storedContract.linked_artifacts.card, 'utf8'),
+      storedContract.linked_artifacts.card,
+    ),
     fixture_domain: storedContract.fixture_domain,
   };
   const implementation = {
@@ -229,6 +227,29 @@ test('real recipe and card frontmatter match the contract and an in-memory misma
         observed: '1.0.1',
       }],
     },
+  );
+});
+
+test('linked-artifact parser requires one nonblank contract version in strict leading frontmatter', () => {
+  const invalidSources = [
+    ['no opening frontmatter', 'status: DRAFT\ncontract_version: 1.0.0\n'],
+    ['no closing frontmatter', '---\nstatus: DRAFT\ncontract_version: 1.0.0\n'],
+    ['missing contract version', '---\nstatus: DRAFT\n---\n'],
+    ['blank contract version', '---\ncontract_version:   \n---\n'],
+    ['duplicate contract version', '---\ncontract_version: 1.0.0\ncontract_version: 9.0.0\n---\n'],
+    ['body-only contract version', '---\nstatus: DRAFT\n---\ncontract_version: 1.0.0\n'],
+    ['malformed frontmatter', '---\nstatus DRAFT\ncontract_version: 1.0.0\n---\n'],
+  ];
+  for (const [label, source] of invalidSources) {
+    assert.throws(
+      () => parseLinkedArtifactContractVersion(source, label),
+      (error) => error?.code === 'INVALID_LINKED_ARTIFACT_FRONTMATTER',
+      label,
+    );
+  }
+  assert.equal(
+    parseLinkedArtifactContractVersion('---\nstatus: DRAFT\ncontract_version: 9.0.0\n---\n', 'mismatch'),
+    '9.0.0',
   );
 });
 
