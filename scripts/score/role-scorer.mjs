@@ -24,7 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONFIG, applyProfile, renderMarkdown, scoreRoles } from './role-scorer-core.mjs';
+import { CONFIG, RoleValidationError, applyProfile, renderMarkdown, scoreRoles } from './role-scorer-core.mjs';
 
 function main() {
   const args = process.argv.slice(2);
@@ -38,7 +38,18 @@ function main() {
   if (!Array.isArray(roles)) roles = roles.roles || [];
 
   const { w, needsSponsor } = applyProfile(CONFIG.weights, profile);
-  const scored = scoreRoles(roles, profile);
+  let scored;
+  try {
+    scored = scoreRoles(roles, profile);
+  } catch (error) {
+    if (!(error instanceof RoleValidationError)) throw error;
+    for (const issue of error.issues) {
+      const role = issue.role_id == null ? '' : ` (role ${issue.role_id})`;
+      console.error(`INVALID_INPUT ${issue.path}: ${issue.reason}${role}`);
+    }
+    process.exitCode = 2;
+    return;
+  }
 
   const meta = { when: new Date().toISOString().slice(0, 10), w, needsSponsor };
   fs.mkdirSync(outDir, { recursive: true });

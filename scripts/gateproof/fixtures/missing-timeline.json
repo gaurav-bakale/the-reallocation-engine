@@ -1,0 +1,10 @@
+[
+  {
+    "role_id": "synthetic-missing-timeline",
+    "company": "Synthetic example",
+    "title": "Synthetic role",
+    "sponsorship": { "p": 0.9, "tier": "Proven", "source": "record" },
+    "fit": { "p": 0.7, "source": "model-judgment" },
+    "liveness": { "factor": 1, "source": "record" }
+  }
+]

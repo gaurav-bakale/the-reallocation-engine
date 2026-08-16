@@ -5,7 +5,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
-import { scoreRoles } from './role-scorer-core.mjs';
+import * as scoreCore from './role-scorer-core.mjs';
+
+const { scoreRoles } = scoreCore;
 
 const rolesPath = path.resolve('data/examples/ch11-roles.json');
 const roles = JSON.parse(fs.readFileSync(rolesPath, 'utf8'));
@@ -81,4 +83,91 @@ test('importing the CLI module does not execute its file-writing entry point', (
 
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(fs.readdirSync(cwd), []);
+});
+
+test('missing timeline fails closed before any role is scored', () => {
+  const validRole = structuredClone(roles[0]);
+  const missingTimeline = structuredClone(roles[1]);
+  delete missingTimeline.timeline;
+
+  assert.throws(
+    () => scoreRoles([validRole, missingTimeline], null),
+    (error) => error.code === 'INVALID_INPUT'
+      && error.issues.some((issue) => issue.role_id === 'household-nonsponsor' && issue.path === 'timeline.factor'),
+  );
+});
+
+for (const value of [-0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY, '1']) {
+  test(`invalid liveness ${String(value)} produces no score`, () => {
+    const role = structuredClone(roles[0]);
+    role.liveness.factor = value;
+    assert.throws(() => scoreRoles([role], null), { code: 'INVALID_INPUT' });
+  });
+}
+
+test('aggregate validation reports every invalid role before scoring', () => {
+  const missingTimeline = structuredClone(roles[0]);
+  delete missingTimeline.timeline;
+  const invalidLiveness = structuredClone(roles[1]);
+  invalidLiveness.liveness.factor = -0.01;
+
+  assert.throws(
+    () => scoreRoles([missingTimeline, invalidLiveness], null),
+    (error) => error.code === 'INVALID_INPUT'
+      && error.issues.length >= 2
+      && error.issues.some((issue) => issue.role_id === 'biotech-data' && issue.path === 'timeline.factor')
+      && error.issues.some((issue) => issue.role_id === 'household-nonsponsor' && issue.path === 'liveness.factor'),
+  );
+});
+
+test('missing or unsupported evidence source fails closed', () => {
+  const missingSource = structuredClone(roles[0]);
+  delete missingSource.liveness.source;
+  const unsupportedSource = structuredClone(roles[1]);
+  unsupportedSource.timeline.source = 'unverified';
+
+  assert.throws(
+    () => scoreRoles([missingSource, unsupportedSource], null),
+    (error) => error.code === 'INVALID_INPUT'
+      && error.issues.some((issue) => issue.path === 'liveness.source')
+      && error.issues.some((issue) => issue.path === 'timeline.source'),
+  );
+});
+
+test('blank role identifiers and malformed overrides fail closed', () => {
+  const blankId = structuredClone(roles[0]);
+  blankId.role_id = '  ';
+  const unsupportedDecision = structuredClone(roles[1]);
+  unsupportedDecision.override = { decision: 'Defer', reason: 'Need more information.' };
+  const blankReason = structuredClone(roles[2]);
+  blankReason.override = { decision: 'Apply', reason: '  ' };
+
+  assert.throws(
+    () => scoreRoles([blankId, unsupportedDecision, blankReason], null),
+    (error) => error.code === 'INVALID_INPUT'
+      && error.issues.some((issue) => issue.path === 'role_id')
+      && error.issues.some((issue) => issue.path === 'override.decision')
+      && error.issues.some((issue) => issue.path === 'override.reason'),
+  );
+});
+
+test('validation functions return validated roles and identify invalid input', () => {
+  assert.equal(typeof scoreCore.validateRole, 'function');
+  assert.equal(typeof scoreCore.validateRoles, 'function');
+  assert.equal(scoreCore.validateRole(roles[0]), roles[0]);
+  assert.throws(() => scoreCore.validateRoles([{ ...roles[0], role_id: '' }]), { code: 'INVALID_INPUT' });
+});
+
+test('CLI exits 2 with no output artifacts when timeline evidence is missing', () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gateproof-invalid-score-'));
+  const fixture = path.resolve('scripts/gateproof/fixtures/missing-timeline.json');
+  const result = spawnSync(process.execPath, ['scripts/score/role-scorer.mjs', fixture, '--out-dir', outDir], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+  });
+
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /INVALID_INPUT timeline\.factor/);
+  assert.equal(fs.existsSync(path.join(outDir, 'role-scores.json')), false);
+  assert.equal(fs.existsSync(path.join(outDir, 'role-scores.md')), false);
 });

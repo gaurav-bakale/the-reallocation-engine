@@ -23,6 +23,104 @@ export const SOURCE_TYPES = Object.freeze({
   input: 'your-input',
 });
 
+const ALLOWED_SOURCES = new Set(Object.values(SOURCE_TYPES));
+const RECOMMENDATIONS = new Set(['Skip', 'Consider', 'Apply']);
+
+export class RoleValidationError extends Error {
+  constructor(issues) {
+    super('Role evidence failed validation');
+    this.name = 'RoleValidationError';
+    this.code = 'INVALID_INPUT';
+    this.issues = issues;
+  }
+}
+
+function roleIdForIssue(role) {
+  return typeof role?.role_id === 'string' && role.role_id.trim() ? role.role_id : null;
+}
+
+function issue(issues, roleId, path, reason) {
+  issues.push({ role_id: roleId, path, reason });
+}
+
+function validateUnitInterval(value, path, issues, roleId) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+    issue(issues, roleId, path, 'must be a finite number in [0, 1]');
+  }
+}
+
+function validateSource(value, path, issues, roleId) {
+  if (typeof value !== 'string' || !ALLOWED_SOURCES.has(value)) {
+    issue(issues, roleId, path, 'must be an allowed evidence source label');
+  }
+}
+
+function validateEvidenceFactor(role, key, valueKey, required, issues, roleId) {
+  const evidence = role?.[key];
+  if (evidence == null) {
+    if (required) {
+      validateUnitInterval(undefined, `${key}.${valueKey}`, issues, roleId);
+      validateSource(undefined, `${key}.source`, issues, roleId);
+    }
+    return;
+  }
+  if (typeof evidence !== 'object' || Array.isArray(evidence)) {
+    issue(issues, roleId, key, 'must be an evidence object');
+    return;
+  }
+  validateUnitInterval(evidence[valueKey], `${key}.${valueKey}`, issues, roleId);
+  validateSource(evidence.source, `${key}.source`, issues, roleId);
+}
+
+function collectRoleIssues(role) {
+  const issues = [];
+  const roleId = roleIdForIssue(role);
+  if (role == null || typeof role !== 'object' || Array.isArray(role)) {
+    issue(issues, null, 'role', 'must be an object');
+    return issues;
+  }
+  if (typeof role.role_id !== 'string' || !role.role_id.trim()) {
+    issue(issues, null, 'role_id', 'must be a nonblank string');
+  }
+
+  validateEvidenceFactor(role, 'sponsorship', 'p', true, issues, roleId);
+  validateEvidenceFactor(role, 'fit', 'p', true, issues, roleId);
+  validateEvidenceFactor(role, 'liveness', 'factor', true, issues, roleId);
+  validateEvidenceFactor(role, 'timeline', 'factor', true, issues, roleId);
+  validateEvidenceFactor(role, 'role_quality', 'p', false, issues, roleId);
+
+  if (role.override != null) {
+    if (typeof role.override !== 'object' || Array.isArray(role.override)) {
+      issue(issues, roleId, 'override', 'must be an object');
+    } else {
+      if (typeof role.override.decision !== 'string' || !RECOMMENDATIONS.has(role.override.decision)) {
+        issue(issues, roleId, 'override.decision', 'must be Apply, Consider, or Skip');
+      }
+      if (typeof role.override.reason !== 'string' || !role.override.reason.trim()) {
+        issue(issues, roleId, 'override.reason', 'must be a nonblank string');
+      }
+    }
+  }
+  return issues;
+}
+
+/** Validate one role's evidence without adding defaults or changing it. */
+export function validateRole(role) {
+  const issues = collectRoleIssues(role);
+  if (issues.length) throw new RoleValidationError(issues);
+  return role;
+}
+
+/** Aggregate every role's validation issues before allowing any score to be produced. */
+export function validateRoles(roles) {
+  if (!Array.isArray(roles)) {
+    throw new RoleValidationError([{ role_id: null, path: 'roles', reason: 'must be an array' }]);
+  }
+  const issues = roles.flatMap(collectRoleIssues);
+  if (issues.length) throw new RoleValidationError(issues);
+  return roles;
+}
+
 // Profile-conditional weighting: weights are a function of the candidate's
 // authorization profile, not constants.
 export function applyProfile(weights, profile) {
@@ -39,6 +137,7 @@ const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
 const fmt = (x) => (x == null ? '—' : Number(x).toFixed(3));
 
 export function scoreRole(role, weights, needsSponsor) {
+  validateRole(role);
   const votes = [];
   const push = (key, obj, defSrc) => {
     const p = num(obj?.p);
@@ -51,8 +150,8 @@ export function scoreRole(role, weights, needsSponsor) {
 
   const voteSum = votes.reduce((sum, vote) => sum + vote.p * vote.weight, 0);
 
-  const liveness = num(role.liveness?.factor) ?? 1;
-  const timeline = num(role.timeline?.factor) ?? 1;
+  const liveness = role.liveness.factor;
+  const timeline = role.timeline.factor;
   const gates = [
     { key: 'liveness', factor: liveness, source: role.liveness?.source || SOURCE_TYPES.record },
     { key: 'timeline', factor: timeline, source: role.timeline?.source || SOURCE_TYPES.input },
@@ -120,6 +219,7 @@ export function scoreRole(role, weights, needsSponsor) {
 }
 
 export function scoreRoles(roles, profile) {
+  validateRoles(roles);
   const { w, needsSponsor } = applyProfile(CONFIG.weights, profile);
   return roles.map((role) => scoreRole(role, w, needsSponsor));
 }
