@@ -52,5 +52,9 @@ function main() {
   for (const s of scored) if (s.override?._warning) console.warn(`  ! ${s.company}: ${s.override._warning}`);
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const realPath = (file) => {
+  try { return fs.realpathSync(file); } catch { return null; }
+};
+const argvPath = process.argv[1] && realPath(path.resolve(process.argv[1]));
+const isMain = argvPath != null && argvPath === realPath(fileURLToPath(import.meta.url));
 if (isMain) main();
