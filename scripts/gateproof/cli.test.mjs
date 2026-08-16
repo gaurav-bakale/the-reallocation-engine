@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -89,18 +90,37 @@ function makeAuditDirs(root) {
   return { logsDir, reportsDir };
 }
 
-function listTree(root) {
+function repositoryTreeManifest(root) {
   const entries = [];
   function visit(directory) {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
       const absolute = path.join(directory, entry.name);
       const relative = path.relative(root, absolute);
-      entries.push(`${entry.isDirectory() ? 'd' : 'f'}:${relative}`);
-      if (entry.isDirectory()) visit(absolute);
+      const stat = fs.lstatSync(absolute, { bigint: true });
+      const common = {
+        path: relative,
+        mode: Number(stat.mode & 0o7777n),
+        size: stat.size.toString(),
+        mtime_ns: stat.mtimeNs.toString(),
+      };
+      if (entry.isDirectory()) {
+        entries.push({ ...common, type: 'directory' });
+        visit(absolute);
+      } else if (entry.isFile()) {
+        entries.push({
+          ...common,
+          type: 'file',
+          sha256: createHash('sha256').update(fs.readFileSync(absolute)).digest('hex'),
+        });
+      } else if (entry.isSymbolicLink()) {
+        entries.push({ ...common, type: 'symlink', target: fs.readlinkSync(absolute) });
+      } else {
+        entries.push({ ...common, type: 'other' });
+      }
     }
   }
   visit(root);
-  return entries.sort();
+  return entries.sort((left, right) => Buffer.compare(Buffer.from(left.path), Buffer.from(right.path)));
 }
 
 function makeOutputDirs() {
@@ -135,10 +155,10 @@ function assertBoundedStdout(stdout, maximumLines) {
   assert.doesNotMatch(stdout, /\b(?:safe|certified)\b/i);
 }
 
-test('--check exits 0, reports bounded relation evidence, and creates no repository file', () => {
+test('--check exits 0, reports bounded relation evidence, and leaves the complete repository tree byte-identical', () => {
   const root = makeRepositoryCopy();
   try {
-    const before = listTree(root);
+    const before = repositoryTreeManifest(root);
     const result = spawnSync(process.execPath, [path.join(root, 'scripts/gateproof/cli.mjs'), '--check'], {
       cwd: root,
       encoding: 'utf8',
@@ -152,9 +172,42 @@ test('--check exits 0, reports bounded relation evidence, and creates no reposit
     assert.match(result.stdout, /Linked recipe\/card versions: provisional until Task 8 artifacts exist/);
     assert.match(result.stdout, /No declared contract violation was observed over this recorded run domain\./);
     assertBoundedStdout(result.stdout, 16);
-    assert.deepEqual(listTree(root), before);
+    assert.deepEqual(repositoryTreeManifest(root), before);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('check mode rejects undeclared file creation and modification anywhere in the repository tree', async () => {
+  const probes = [
+    ['undeclared file', "fs.writeFileSync(request.root + '/undeclared-worker-probe.tmp', 'synthetic probe');"],
+    [
+      'undeclared modification',
+      "fs.appendFileSync(request.root + '/scripts/gateproof/fixtures/missing-timeline.json', ' ');",
+    ],
+  ];
+
+  for (const [label, statement] of probes) {
+    const root = makeRepositoryCopy();
+    const output = makeOutputDirs();
+    try {
+      mutateWorkerResult(root, statement);
+      const result = await runGateProof({
+        mode: 'check',
+        root,
+        logsDir: output.logsDir,
+        reportsDir: output.reportsDir,
+        now: FIXED_NOW,
+      });
+      assert.equal(result.exitCode, 6, label);
+      assert.equal(result.stopCondition, 'HARNESS_ERROR', label);
+      assert.equal(result.stdout, 'Stop condition: HARNESS_ERROR\n', label);
+      assert.deepEqual(fs.readdirSync(output.logsDir), [], label);
+      assert.deepEqual(fs.readdirSync(output.reportsDir), [], label);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(output.root, { recursive: true, force: true });
+    }
   }
 });
 
@@ -334,6 +387,70 @@ test('parent rejects escaped, duplicate, missing, or corrupt audit evidence resu
       fs.rmSync(root, { recursive: true, force: true });
       fs.rmSync(output.root, { recursive: true, force: true });
     }
+  }
+});
+
+test('parent rejects an unknown environment key in an otherwise agreeing worker evidence pair', async () => {
+  const root = makeRepositoryCopy();
+  const output = makeOutputDirs();
+  try {
+    mutateWorkerResult(root, [
+      'result.envelope.environment.unapproved = true;',
+      "fs.writeFileSync(result.evidencePaths.jsonPath, JSON.stringify(result.envelope, null, 2) + '\\n');",
+    ].join(' '));
+    const result = await runGateProof({
+      mode: 'audit',
+      root,
+      logsDir: output.logsDir,
+      reportsDir: output.reportsDir,
+      now: FIXED_NOW,
+    });
+    assert.equal(result.exitCode, 6);
+    assert.equal(result.stopCondition, 'HARNESS_ERROR');
+    assert.equal(result.stdout, 'Stop condition: HARNESS_ERROR\n');
+    assert.deepEqual(fs.readdirSync(output.logsDir), []);
+    assert.deepEqual(fs.readdirSync(output.reportsDir), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(output.root, { recursive: true, force: true });
+  }
+});
+
+test('final stdout validation fails before publication and a clean retry can publish', async () => {
+  const root = makeRepositoryCopy();
+  const unsafeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gateproof-safe-path-probe-'));
+  const unsafeLogsDir = path.join(unsafeRoot, 'logs');
+  const unsafeReportsDir = path.join(unsafeRoot, 'reports');
+  const retry = makeOutputDirs();
+  fs.mkdirSync(unsafeLogsDir);
+  fs.mkdirSync(unsafeReportsDir);
+  try {
+    const failed = await runGateProof({
+      mode: 'audit',
+      root,
+      logsDir: unsafeLogsDir,
+      reportsDir: unsafeReportsDir,
+      now: FIXED_NOW,
+    });
+    assert.equal(failed.exitCode, 6);
+    assert.equal(failed.stopCondition, 'HARNESS_ERROR');
+    assert.deepEqual(fs.readdirSync(unsafeLogsDir), []);
+    assert.deepEqual(fs.readdirSync(unsafeReportsDir), []);
+
+    const successfulRetry = await runGateProof({
+      mode: 'audit',
+      root,
+      logsDir: retry.logsDir,
+      reportsDir: retry.reportsDir,
+      now: FIXED_NOW,
+    });
+    assert.equal(successfulRetry.exitCode, 0);
+    assert.deepEqual(fs.readdirSync(retry.logsDir), [path.basename(successfulRetry.evidencePaths.jsonPath)]);
+    assert.deepEqual(fs.readdirSync(retry.reportsDir), [path.basename(successfulRetry.evidencePaths.markdownPath)]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(unsafeRoot, { recursive: true, force: true });
+    fs.rmSync(retry.root, { recursive: true, force: true });
   }
 });
 
@@ -550,6 +667,41 @@ test('runGateProof returns INVALID_INPUT for null/non-object options and invalid
     assert.equal(result.exitCode, 2, `root: ${JSON.stringify(root)}`);
     assert.equal(result.stopCondition, 'INVALID_INPUT');
     assert.equal(result.stdout, 'Stop condition: INVALID_INPUT\n');
+  }
+});
+
+test('raw output paths reject line breaks, Unicode format controls, NUL, blanks, and unsafe length', async () => {
+  const root = makeRepositoryCopy();
+  const output = makeOutputDirs();
+  const invalidPaths = [
+    ['newline', `${output.logsDir}\nforged`],
+    ['carriage return', `${output.logsDir}\rforged`],
+    ['right-to-left override', `${output.logsDir}\u202Eforged`],
+    ['zero-width space', `${output.logsDir}\u200Bforged`],
+    ['NUL', `${output.logsDir}\0forged`],
+    ['blank', '   '],
+    ['unsafe length', `/${'x'.repeat(4097)}`],
+  ];
+  try {
+    for (const [label, invalidPath] of invalidPaths) {
+      for (const target of ['logsDir', 'reportsDir']) {
+        const result = await runGateProof({
+          mode: 'check',
+          root,
+          logsDir: target === 'logsDir' ? invalidPath : output.logsDir,
+          reportsDir: target === 'reportsDir' ? invalidPath : output.reportsDir,
+          now: FIXED_NOW,
+        });
+        assert.equal(result.exitCode, 2, `${label} ${target}`);
+        assert.equal(result.stopCondition, 'INVALID_INPUT', `${label} ${target}`);
+        assert.equal(result.stdout, 'Stop condition: INVALID_INPUT\n', `${label} ${target}`);
+      }
+    }
+    assert.deepEqual(fs.readdirSync(output.logsDir), []);
+    assert.deepEqual(fs.readdirSync(output.reportsDir), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(output.root, { recursive: true, force: true });
   }
 });
 

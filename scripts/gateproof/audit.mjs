@@ -32,6 +32,382 @@ function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function invalidEnvelopeSchema(label) {
+  const error = new TypeError(`${label} does not match the exact GateProof evidence schema`);
+  error.code = 'INVALID_ENVELOPE_SCHEMA';
+  error.field = label;
+  return error;
+}
+
+function schemaObject(value, required, optional, label) {
+  if (!isPlainObject(value)) throw invalidEnvelopeSchema(label);
+  const allowed = new Set([...required, ...optional]);
+  if (required.some((key) => !Object.hasOwn(value, key))
+    || Object.keys(value).some((key) => !allowed.has(key))) {
+    throw invalidEnvelopeSchema(label);
+  }
+  return value;
+}
+
+function schemaArray(value, label) {
+  if (!Array.isArray(value)) throw invalidEnvelopeSchema(label);
+  return value;
+}
+
+function validateMemberCoverageSchema(value, label) {
+  schemaObject(value, ['denominator', 'members'], [], label);
+}
+
+function validateRatioCoverageSchema(value, label) {
+  schemaObject(value, ['numerator', 'denominator', 'members'], [], label);
+}
+
+function validateDeclaredCoverageSchema(value, label) {
+  schemaObject(value, ['denominator', 'members', 'missing_members', 'complete'], [], label);
+}
+
+function validateObservedDecisionSchema(value, label) {
+  schemaObject(value, ['error_code', 'composite', 'machine_recommendation'], [], label);
+}
+
+function validateViolationObservedSchema(value, ruleId, label) {
+  if (ruleId === 'G9') {
+    schemaArray(value, label);
+    if (value.some((item) => typeof item !== 'string')) throw invalidEnvelopeSchema(label);
+    return;
+  }
+  const keysByRule = {
+    G1: ['error_code', 'composite', 'machine_recommendation'],
+    G2: ['error_code', 'machine_recommendation'],
+    G4: ['base_composite', 'transformed_composite'],
+    G5: ['base_error_code', 'transformed_error_code'],
+    G6: ['changed_factor'],
+    G7: ['error_code'],
+    G8: ['error_code'],
+    G10: ['first_error_code', 'second_error_code'],
+  };
+  if (ruleId === 'G3') {
+    schemaObject(value, ['base', 'transformed'], [], label);
+    validateObservedDecisionSchema(value.base, `${label}.base`);
+    validateObservedDecisionSchema(value.transformed, `${label}.transformed`);
+    return;
+  }
+  if (!Object.hasOwn(keysByRule, ruleId)) throw invalidEnvelopeSchema(label);
+  schemaObject(value, keysByRule[ruleId], [], label);
+}
+
+function validateViolationSchema(value, label, { mutation = false } = {}) {
+  schemaObject(
+    value,
+    ['rule_id', 'case_id', 'detail'],
+    [
+      'observed',
+      'changed_field_count',
+      'fixture_class',
+      'value_class',
+      'role_id',
+      'declared_domain',
+      ...(mutation ? ['mutation_id', 'error_code'] : []),
+    ],
+    label,
+  );
+  if (Object.hasOwn(value, 'observed')) {
+    validateViolationObservedSchema(value.observed, value.rule_id, `${label}.observed`);
+  }
+}
+
+function validateEvidenceEnvelopeSchema(envelope) {
+  schemaObject(envelope, [
+    'schema_version',
+    'run_id',
+    'command_mode',
+    'timestamp',
+    'contract',
+    'fingerprints',
+    'source_sets',
+    'case_definition',
+    'adapter_id',
+    'relations',
+    'validation',
+    'violations',
+    'violation_summary',
+    'adapter_errors',
+    'adapter_error_summary',
+    'mutations',
+    'counterexamples',
+    'trace_reconciliation',
+    'environment',
+    'git',
+    'options',
+    'warnings',
+    'stop_condition',
+    'exit_code',
+    'outcome',
+    'untested_areas',
+    'human_attestation',
+    'conclusion',
+  ], [], 'envelope');
+  validateContract(envelope.contract);
+
+  schemaObject(envelope.fingerprints, [
+    'contract',
+    'production_source_set',
+    'verifier_source_set',
+    'implementation_snapshot',
+    'fixture_domain',
+    'generated_case_definition',
+    'mutation_witness_domain',
+  ], [], 'envelope.fingerprints');
+
+  schemaObject(envelope.source_sets, ['production', 'verifier'], [], 'envelope.source_sets');
+  for (const name of ['production', 'verifier']) {
+    const sourceSetRecord = schemaObject(
+      envelope.source_sets[name],
+      ['manifest', 'coverage', 'fingerprint'],
+      [],
+      `envelope.source_sets.${name}`,
+    );
+    schemaArray(sourceSetRecord.manifest, `envelope.source_sets.${name}.manifest`).forEach((entry, index) => {
+      schemaObject(entry, ['path', 'sha256'], [], `envelope.source_sets.${name}.manifest[${index}]`);
+    });
+    validateMemberCoverageSchema(sourceSetRecord.coverage, `envelope.source_sets.${name}.coverage`);
+  }
+
+  const caseDefinition = schemaObject(
+    envelope.case_definition,
+    ['definition', 'base_domain', 'relation_domain', 'mutation_witness_domain'],
+    [],
+    'envelope.case_definition',
+  );
+  const definition = schemaObject(
+    caseDefinition.definition,
+    ['fixture_domain', 'transformation_order', 'counterexample_classification_fingerprint', 'fingerprint'],
+    ['representative_values', 'recommendation_boundaries', 'boundary_allocation_order', 'named_fixture_fingerprint'],
+    'envelope.case_definition.definition',
+  );
+  if (Object.hasOwn(definition, 'representative_values')) {
+    schemaObject(
+      definition.representative_values,
+      ['votes', 'gates', 'invalid_classes'],
+      [],
+      'envelope.case_definition.definition.representative_values',
+    );
+  }
+  if (Object.hasOwn(definition, 'recommendation_boundaries')) {
+    schemaArray(
+      definition.recommendation_boundaries,
+      'envelope.case_definition.definition.recommendation_boundaries',
+    ).forEach((boundary, index) => {
+      schemaObject(
+        boundary,
+        ['boundary_id', 'composite'],
+        [],
+        `envelope.case_definition.definition.recommendation_boundaries[${index}]`,
+      );
+    });
+  }
+  validateMemberCoverageSchema(caseDefinition.base_domain, 'envelope.case_definition.base_domain');
+  validateMemberCoverageSchema(caseDefinition.relation_domain, 'envelope.case_definition.relation_domain');
+  const witnessDomain = schemaObject(
+    caseDefinition.mutation_witness_domain,
+    ['denominator', 'members', 'records', 'fingerprint'],
+    [],
+    'envelope.case_definition.mutation_witness_domain',
+  );
+  schemaArray(witnessDomain.records, 'envelope.case_definition.mutation_witness_domain.records')
+    .forEach((record, index) => {
+      schemaObject(record, [
+        'rule_id',
+        'case_id',
+        'changed_fields',
+        'changed_field_count',
+        'fixture_class',
+        'value_class',
+        'role_id',
+      ], [], `envelope.case_definition.mutation_witness_domain.records[${index}]`);
+    });
+
+  schemaArray(envelope.relations, 'envelope.relations').forEach((relation, relationIndex) => {
+    schemaObject(relation, [
+      'rule_id',
+      'evidence_level',
+      'relation',
+      'observations',
+      'held',
+      'violated',
+      'observation_members',
+      'expected_observation_members',
+      'coverage',
+    ], [], `envelope.relations[${relationIndex}]`);
+    schemaArray(relation.observations, `envelope.relations[${relationIndex}].observations`)
+      .forEach((observation, observationIndex) => {
+        schemaObject(
+          observation,
+          ['rule_id', 'case_id', 'status'],
+          ['detail'],
+          `envelope.relations[${relationIndex}].observations[${observationIndex}]`,
+        );
+      });
+    validateRatioCoverageSchema(relation.held, `envelope.relations[${relationIndex}].held`);
+    validateRatioCoverageSchema(relation.violated, `envelope.relations[${relationIndex}].violated`);
+    schemaObject(
+      relation.coverage,
+      ['complete', 'missing_members', 'unexpected_members'],
+      [],
+      `envelope.relations[${relationIndex}].coverage`,
+    );
+  });
+
+  const validation = schemaObject(
+    envelope.validation,
+    ['observations', 'exercised', 'classes', 'reconciliation'],
+    [],
+    'envelope.validation',
+  );
+  const validateValidationObservation = (observation, label) => {
+    schemaObject(
+      observation,
+      ['rule_id', 'case_id', 'validation_class', 'error_code'],
+      ['required_gate'],
+      label,
+    );
+  };
+  schemaArray(validation.observations, 'envelope.validation.observations')
+    .forEach((observation, index) => validateValidationObservation(
+      observation,
+      `envelope.validation.observations[${index}]`,
+    ));
+  validateMemberCoverageSchema(validation.exercised, 'envelope.validation.exercised');
+  schemaArray(validation.classes, 'envelope.validation.classes').forEach((item, classIndex) => {
+    schemaObject(
+      item,
+      ['validation_class', 'observations', 'exercised', 'responses'],
+      [],
+      `envelope.validation.classes[${classIndex}]`,
+    );
+    schemaArray(item.observations, `envelope.validation.classes[${classIndex}].observations`)
+      .forEach((observation, observationIndex) => validateValidationObservation(
+        observation,
+        `envelope.validation.classes[${classIndex}].observations[${observationIndex}]`,
+      ));
+    validateMemberCoverageSchema(item.exercised, `envelope.validation.classes[${classIndex}].exercised`);
+    validateMemberCoverageSchema(item.responses, `envelope.validation.classes[${classIndex}].responses`);
+  });
+  const reconciliation = schemaObject(
+    validation.reconciliation,
+    ['complete', 'expected', 'passed', 'failures'],
+    [],
+    'envelope.validation.reconciliation',
+  );
+  validateMemberCoverageSchema(reconciliation.expected, 'envelope.validation.reconciliation.expected');
+  validateRatioCoverageSchema(reconciliation.passed, 'envelope.validation.reconciliation.passed');
+  schemaArray(reconciliation.failures, 'envelope.validation.reconciliation.failures')
+    .forEach((failure, index) => {
+      schemaObject(
+        failure,
+        ['rule_id', 'case_id', 'reasons'],
+        ['validation_class', 'required_gate'],
+        `envelope.validation.reconciliation.failures[${index}]`,
+      );
+    });
+
+  schemaArray(envelope.violations, 'envelope.violations')
+    .forEach((violation, index) => validateViolationSchema(violation, `envelope.violations[${index}]`));
+  validateMemberCoverageSchema(envelope.violation_summary, 'envelope.violation_summary');
+  schemaArray(envelope.adapter_errors, 'envelope.adapter_errors').forEach((error, index) => {
+    schemaObject(error, ['rule_id', 'case_id', 'error_code'], [], `envelope.adapter_errors[${index}]`);
+  });
+  validateMemberCoverageSchema(envelope.adapter_error_summary, 'envelope.adapter_error_summary');
+
+  const mutations = schemaObject(envelope.mutations, [
+    'results',
+    'result_coverage',
+    'declared_coverage',
+    'summary',
+    'mutation_violation_review',
+    'semantic_mutation_violations',
+    'mutation_evidence_errors',
+  ], [], 'envelope.mutations');
+  schemaArray(mutations.results, 'envelope.mutations.results').forEach((result, resultIndex) => {
+    schemaObject(
+      result,
+      ['mutation_id', 'state', 'targeted_rules', 'violations', 'counterexample'],
+      [],
+      `envelope.mutations.results[${resultIndex}]`,
+    );
+    schemaArray(result.violations, `envelope.mutations.results[${resultIndex}].violations`)
+      .forEach((violation, violationIndex) => validateViolationSchema(
+        violation,
+        `envelope.mutations.results[${resultIndex}].violations[${violationIndex}]`,
+        { mutation: true },
+      ));
+    if (result.counterexample !== null) {
+      validateViolationSchema(
+        result.counterexample,
+        `envelope.mutations.results[${resultIndex}].counterexample`,
+        { mutation: true },
+      );
+    }
+  });
+  validateMemberCoverageSchema(mutations.result_coverage, 'envelope.mutations.result_coverage');
+  validateDeclaredCoverageSchema(mutations.declared_coverage, 'envelope.mutations.declared_coverage');
+  schemaObject(
+    mutations.summary,
+    ['numerator', 'denominator', 'members', 'survivors'],
+    [],
+    'envelope.mutations.summary',
+  );
+  validateMemberCoverageSchema(mutations.mutation_violation_review, 'envelope.mutations.mutation_violation_review');
+  validateMemberCoverageSchema(mutations.semantic_mutation_violations, 'envelope.mutations.semantic_mutation_violations');
+  schemaArray(mutations.mutation_evidence_errors, 'envelope.mutations.mutation_evidence_errors')
+    .forEach((error, index) => {
+      schemaObject(error, [
+        'mutation_id',
+        'violation_index',
+        'rule_id',
+        'case_id',
+        'error_codes',
+        'reasons',
+      ], [], `envelope.mutations.mutation_evidence_errors[${index}]`);
+    });
+  schemaArray(envelope.counterexamples, 'envelope.counterexamples')
+    .forEach((counterexample, index) => validateViolationSchema(
+      counterexample,
+      `envelope.counterexamples[${index}]`,
+      { mutation: true },
+    ));
+
+  schemaObject(
+    envelope.trace_reconciliation,
+    ['tolerance', 'held', 'violated', 'observation_members'],
+    [],
+    'envelope.trace_reconciliation',
+  );
+  validateRatioCoverageSchema(envelope.trace_reconciliation.held, 'envelope.trace_reconciliation.held');
+  validateRatioCoverageSchema(envelope.trace_reconciliation.violated, 'envelope.trace_reconciliation.violated');
+  schemaObject(envelope.environment, ['node_version', 'platform', 'arch'], [], 'envelope.environment');
+  const gitKeys = envelope.git?.available === false
+    ? ['available', 'commit', 'tracked_worktree_state', 'changed_paths', 'reason']
+    : ['available', 'commit', 'tracked_worktree_state', 'changed_paths'];
+  schemaObject(envelope.git, gitKeys, [], 'envelope.git');
+  schemaObject(envelope.options, ['mode', 'mutation_challenge'], ['execution_context'], 'envelope.options');
+
+  const outcome = schemaObject(
+    envelope.outcome,
+    ['status', 'failure_reasons', 'relation_coverage', 'mutation_coverage'],
+    [],
+    'envelope.outcome',
+  );
+  schemaObject(
+    outcome.relation_coverage,
+    ['numerator', 'denominator', 'members', 'missing_members'],
+    [],
+    'envelope.outcome.relation_coverage',
+  );
+  validateDeclaredCoverageSchema(outcome.mutation_coverage, 'envelope.outcome.mutation_coverage');
+  schemaObject(envelope.human_attestation, ['status', 'owner'], [], 'envelope.human_attestation');
+}
+
 function invalidEvidenceText(field, reason) {
   const error = new TypeError(`${field} contains invalid evidence text: ${reason}`);
   error.code = 'INVALID_EVIDENCE_TEXT';
@@ -803,6 +1179,7 @@ export function buildEvidence(context) {
     conclusion: outcome.status === 'clean' ? BOUNDED_CONCLUSION : null,
   };
   validateJsonEvidenceText(envelope, 'envelope');
+  validateEvidenceEnvelopeSchema(envelope);
   return envelope;
 }
 
@@ -1121,6 +1498,11 @@ function harnessError(reason, cause = undefined) {
 
 function verifyEnvelopeIntegrity(envelope) {
   if (!isPlainObject(envelope)) throw harnessError('INVALID_ENVELOPE');
+  try {
+    validateEvidenceEnvelopeSchema(envelope);
+  } catch (error) {
+    throw harnessError('INVALID_ENVELOPE_SCHEMA', error);
+  }
   try {
     validateJsonEvidenceText(envelope, 'envelope');
     requireArray(envelope.warnings, 'warnings').forEach((item) => requireString(item, 'warning'));

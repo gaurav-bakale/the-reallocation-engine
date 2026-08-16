@@ -39,6 +39,7 @@ const INJECTED_EXECUTION_CONTEXT = 'injected-test-harness';
 const WORKER_MAX_BUFFER = 64 * 1024 * 1024;
 const WORKER_STDOUT_MAX_CODE_POINTS = 16 * 1024;
 const WORKER_STDOUT_MAX_LINES = 32;
+const MAX_VISIBLE_PATH_CODE_POINTS = 4096;
 const UNSAFE_STDOUT_CHARACTER_PATTERN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const FORBIDDEN_STDOUT_CLAIM_PATTERN = /\b(?:safe|safety|certified|universal(?:ly)?[\s_-]+correct|legal(?:ly)?[\s_-]+valid|fully[\s_-]+verified|adequately[\s_-]+tested|complete[\s_-]+assurance|based[\s_-]+on[\s_-]+true[\s_-]+upstream[\s_-]+evidence)\b/i;
 const USAGE = 'Usage: node scripts/gateproof/cli.mjs --check\n       node scripts/gateproof/cli.mjs --audit';
@@ -125,6 +126,18 @@ function invalidInput(cause) {
   const error = new Error('GateProof input is invalid', { cause });
   error.code = 'INVALID_INPUT';
   return error;
+}
+
+function validateVisiblePath(value, label) {
+  if (typeof value !== 'string') throw new TypeError(`${label} must be a string`);
+  if (UNSAFE_STDOUT_CHARACTER_PATTERN.test(value)) {
+    throw new TypeError(`${label} contains an unsafe control or format character`);
+  }
+  if ([...value].length > MAX_VISIBLE_PATH_CODE_POINTS) {
+    throw new TypeError(`${label} is too long`);
+  }
+  if (!value.trim()) throw new TypeError(`${label} must be nonblank`);
+  return value;
 }
 
 function fileSha256(filePath) {
@@ -318,6 +331,8 @@ function summary({
     lines.push(...mutationResults.map((result) => `${result.mutation_id}: ${result.state}`));
   }
   if (evidencePaths) {
+    validateVisiblePath(evidencePaths.jsonPath, 'JSON evidence path');
+    validateVisiblePath(evidencePaths.markdownPath, 'Markdown evidence path');
     lines.push(`JSON evidence: ${evidencePaths.jsonPath}`);
     lines.push(`Markdown assurance case: ${evidencePaths.markdownPath}`);
   }
@@ -364,13 +379,22 @@ async function runGateProofInProcess(options = {}, internal = {}) {
     mutationSet = undefined,
   } = options;
   const root = options.root === undefined ? DEFAULT_ROOT : options.root;
-  if (!isValidMode(mode) || typeof root !== 'string' || !root.trim()) {
+  if (!isValidMode(mode)) {
     return stopped(EXIT_CODES.INVALID_INPUT);
   }
-  const logsDir = options.logsDir === undefined ? path.join(root, 'logs') : options.logsDir;
-  const reportsDir = options.reportsDir === undefined
-    ? path.join(root, 'reports/generated')
-    : options.reportsDir;
+  let logsDir;
+  let reportsDir;
+  try {
+    validateVisiblePath(root, 'root');
+    logsDir = options.logsDir === undefined ? path.join(root, 'logs') : options.logsDir;
+    reportsDir = options.reportsDir === undefined
+      ? path.join(root, 'reports/generated')
+      : options.reportsDir;
+    validateVisiblePath(logsDir, 'logsDir');
+    validateVisiblePath(reportsDir, 'reportsDir');
+  } catch (error) {
+    return stopped(EXIT_CODES.INVALID_INPUT, { error });
+  }
 
   let contractRuntime;
   try {
@@ -677,6 +701,63 @@ function captureDirectoryState(directory) {
   return { exists: true, type: 'directory', entries };
 }
 
+function repositoryMetadata(stat) {
+  return {
+    mode: Number(stat.mode & 0o7777n),
+    size: stat.size.toString(),
+    mtime_ns: stat.mtimeNs.toString(),
+    ctime_ns: stat.ctimeNs.toString(),
+    uid: stat.uid.toString(),
+    gid: stat.gid.toString(),
+    nlink: stat.nlink.toString(),
+  };
+}
+
+function captureRepositoryTree(root) {
+  const entries = [{
+    path: '.',
+    type: 'directory',
+    ...repositoryMetadata(fs.lstatSync(root, { bigint: true })),
+  }];
+  const visit = (directory, prefix = '') => {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (relative === '.git' || relative.startsWith('.git/')) continue;
+      const absolute = path.join(directory, entry.name);
+      const stat = fs.lstatSync(absolute, { bigint: true });
+      const common = { path: relative, ...repositoryMetadata(stat) };
+      if (stat.isDirectory()) {
+        entries.push({ ...common, type: 'directory' });
+        visit(absolute, relative);
+      } else if (stat.isFile()) {
+        entries.push({ ...common, type: 'file', sha256: fileSha256(absolute) });
+      } else if (stat.isSymbolicLink()) {
+        entries.push({ ...common, type: 'symlink', target: fs.readlinkSync(absolute) });
+      } else {
+        entries.push({ ...common, type: 'other' });
+      }
+    }
+  };
+  visit(root);
+  entries.sort((left, right) => Buffer.compare(Buffer.from(left.path, 'utf8'), Buffer.from(right.path, 'utf8')));
+  return entries;
+}
+
+function assertRepositoryTreeUnchanged(root, before) {
+  const after = captureRepositoryTree(root);
+  if (canonicalJson(before) === canonicalJson(after)) return;
+  const beforeByPath = new Map(before.map((entry) => [entry.path, entry]));
+  const afterByPath = new Map(after.map((entry) => [entry.path, entry]));
+  const changedPaths = [...new Set([...beforeByPath.keys(), ...afterByPath.keys()])]
+    .filter((entryPath) => canonicalJson(beforeByPath.get(entryPath)) !== canonicalJson(afterByPath.get(entryPath)))
+    .sort((left, right) => Buffer.compare(Buffer.from(left, 'utf8'), Buffer.from(right, 'utf8')));
+  const error = new Error(`GateProof worker changed ${changedPaths.length} repository path(s)`);
+  error.code = 'REPOSITORY_TREE_CHANGED';
+  error.changed_path_count = changedPaths.length;
+  error.changed_paths = changedPaths;
+  throw error;
+}
+
 function captureOutputState(logsDir, reportsDir) {
   const directories = new Map();
   for (const directory of [logsDir, reportsDir]) {
@@ -701,6 +782,8 @@ function stagedOutputIsEmpty(logsDir, reportsDir) {
 }
 
 function pathIsImmediateChild(filePath, directory, extension) {
+  validateVisiblePath(filePath, 'evidence path');
+  validateVisiblePath(directory, 'evidence directory');
   const absolutePath = path.resolve(filePath);
   const absoluteDirectory = path.resolve(directory);
   return path.dirname(absolutePath) === absoluteDirectory
@@ -1022,55 +1105,49 @@ function assertStagedAuditPairOnly(result, logsDir, reportsDir) {
   }
 }
 
-function publishValidatedPair(result, request, outputBefore) {
+function preparePublishedResult(result, request, outputBefore) {
+  validateVisiblePath(request.logsDir, 'logsDir');
+  validateVisiblePath(request.reportsDir, 'reportsDir');
   const finalPaths = {
     jsonPath: path.join(request.logsDir, `gateproof-${result.envelope.run_id}.json`),
     markdownPath: path.join(request.reportsDir, `gateproof-${result.envelope.run_id}.md`),
   };
+  validateVisiblePath(finalPaths.jsonPath, 'final JSON evidence path');
+  validateVisiblePath(finalPaths.markdownPath, 'final Markdown evidence path');
+  for (const directory of [request.logsDir, request.reportsDir]) {
+    if (!fs.existsSync(directory) || !fs.lstatSync(directory).isDirectory()) {
+      throw new TypeError('audit output directory is unavailable');
+    }
+  }
+  if (!pathIsImmediateChild(finalPaths.jsonPath, request.logsDir, '.json')
+    || !pathIsImmediateChild(finalPaths.markdownPath, request.reportsDir, '.md')
+    || path.resolve(finalPaths.jsonPath) === path.resolve(finalPaths.markdownPath)) {
+    throw new TypeError('audit publication path is invalid');
+  }
+  if (fs.existsSync(finalPaths.jsonPath) || fs.existsSync(finalPaths.markdownPath)) {
+    throw new TypeError('audit publication would overwrite an existing artifact');
+  }
+  if (!outputStateMatches(outputBefore, captureOutputState(request.logsDir, request.reportsDir))) {
+    throw new TypeError('audit output changed before publication');
+  }
+  const published = { ...result, evidencePaths: finalPaths };
+  published.stdout = expectedStdout(published, request);
+  validateWorkerStdout(published.stdout, published.stdout, published.exitCode);
+  return published;
+}
+
+function publishValidatedPair(result, published) {
   const created = [];
   try {
-    for (const directory of [request.logsDir, request.reportsDir]) {
-      if (!fs.existsSync(directory) || !fs.lstatSync(directory).isDirectory()) {
-        throw new TypeError('audit output directory is unavailable');
-      }
-    }
-    if (!pathIsImmediateChild(finalPaths.jsonPath, request.logsDir, '.json')
-      || !pathIsImmediateChild(finalPaths.markdownPath, request.reportsDir, '.md')
-      || path.resolve(finalPaths.jsonPath) === path.resolve(finalPaths.markdownPath)) {
-      throw new TypeError('audit publication path is invalid');
-    }
-    fs.copyFileSync(result.evidencePaths.jsonPath, finalPaths.jsonPath, fs.constants.COPYFILE_EXCL);
-    created.push(finalPaths.jsonPath);
-    fs.copyFileSync(result.evidencePaths.markdownPath, finalPaths.markdownPath, fs.constants.COPYFILE_EXCL);
-    created.push(finalPaths.markdownPath);
-    verifyEvidencePair(
-      result.envelope,
-      fs.readFileSync(finalPaths.jsonPath, 'utf8'),
-      fs.readFileSync(finalPaths.markdownPath, 'utf8'),
-    );
-    const outputAfter = captureOutputState(request.logsDir, request.reportsDir);
-    for (const [directory, before] of outputBefore) {
-      const after = outputAfter.get(directory);
-      if (!after || before.type !== 'directory' || after.type !== 'directory') {
-        throw new TypeError('audit output directory state is invalid');
-      }
-      const expectedNew = [finalPaths.jsonPath, finalPaths.markdownPath]
-        .filter((filePath) => path.dirname(path.resolve(filePath)) === directory)
-        .map((filePath) => path.basename(filePath));
-      const beforePaths = new Set(before.entries.map((entry) => entry.path));
-      const added = after.entries.filter((entry) => !beforePaths.has(entry.path));
-      const retained = after.entries.filter((entry) => beforePaths.has(entry.path));
-      if (canonicalJson(retained) !== canonicalJson(before.entries)
-        || canonicalJson(added.map((entry) => entry.path).sort()) !== canonicalJson(expectedNew.sort())
-        || added.some((entry) => entry.type !== 'file')) {
-        throw new TypeError('audit output publication changed unexpected paths');
-      }
-    }
-    return finalPaths;
+    fs.copyFileSync(result.evidencePaths.jsonPath, published.evidencePaths.jsonPath, fs.constants.COPYFILE_EXCL);
+    created.push(published.evidencePaths.jsonPath);
+    fs.copyFileSync(result.evidencePaths.markdownPath, published.evidencePaths.markdownPath, fs.constants.COPYFILE_EXCL);
+    created.push(published.evidencePaths.markdownPath);
+    return published;
   } catch (error) {
     for (const createdPath of created.reverse()) {
       try {
-        if (fs.existsSync(createdPath) && fs.lstatSync(createdPath).isFile()) fs.unlinkSync(createdPath);
+        fs.unlinkSync(createdPath);
       } catch {
         // The parent still returns HARNESS_ERROR; cleanup failure cannot restore trust.
       }
@@ -1084,6 +1161,7 @@ function runFreshWorker(request) {
   let stagingRoot;
   try {
     const outputBefore = captureOutputState(request.logsDir, request.reportsDir);
+    const repositoryBefore = captureRepositoryTree(request.root);
     stagingRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gateproof-worker-'));
     const stagingLogsDir = path.join(stagingRoot, 'logs');
     const stagingReportsDir = path.join(stagingRoot, 'reports');
@@ -1101,6 +1179,7 @@ function runFreshWorker(request) {
       maxBuffer: WORKER_MAX_BUFFER,
     });
     assertContractAndSourcesUnchanged(request);
+    assertRepositoryTreeUnchanged(request.root, repositoryBefore);
     if (!outputStateMatches(outputBefore, captureOutputState(request.logsDir, request.reportsDir))
       || child.error
       || child.signal
@@ -1125,11 +1204,11 @@ function runFreshWorker(request) {
       if (writesPair) assertStagedAuditPairOnly(result, stagingLogsDir, stagingReportsDir);
       else if (!stagedOutputIsEmpty(stagingLogsDir, stagingReportsDir)) throw new TypeError('worker wrote unexpected evidence');
       if (!writesPair) return result;
-      const finalPaths = publishValidatedPair(result, request, outputBefore);
-      const published = { ...result, evidencePaths: finalPaths };
-      published.stdout = expectedStdout(published, { ...request, logsDir: request.logsDir, reportsDir: request.reportsDir });
-      validateWorkerStdout(published.stdout, published.stdout, published.exitCode);
-      return published;
+      const published = preparePublishedResult(result, request, outputBefore);
+      assertContractAndSourcesUnchanged(request);
+      assertRepositoryTreeUnchanged(request.root, repositoryBefore);
+      assertStagedAuditPairOnly(result, stagingLogsDir, stagingReportsDir);
+      return publishValidatedPair(result, published);
     } catch {
       return failure();
     }
@@ -1164,6 +1243,13 @@ export async function runGateProofWorkerRequest(request) {
     && request.expectedSourceSets !== null
     && typeof request.expectedSourceSets === 'object';
   if (!valid) return workerFailureResult(request ?? {});
+  try {
+    validateVisiblePath(request.root, 'worker root');
+    validateVisiblePath(request.logsDir, 'worker logsDir');
+    validateVisiblePath(request.reportsDir, 'worker reportsDir');
+  } catch {
+    return workerFailureResult(request);
+  }
   const result = await runGateProofInProcess({
     mode: request.mode,
     root: request.root,
@@ -1192,25 +1278,30 @@ export async function runGateProof(options = {}) {
     mutationSet = undefined,
   } = options;
   const root = options.root === undefined ? DEFAULT_ROOT : options.root;
-  if (!isValidMode(mode) || typeof root !== 'string' || !root.trim()) {
+  if (!isValidMode(mode)) {
     return stopped(EXIT_CODES.INVALID_INPUT);
+  }
+
+  let logsDir;
+  let reportsDir;
+  try {
+    validateVisiblePath(root, 'root');
+    logsDir = options.logsDir === undefined ? path.join(root, 'logs') : options.logsDir;
+    reportsDir = options.reportsDir === undefined
+      ? path.join(root, 'reports/generated')
+      : options.reportsDir;
+    validateVisiblePath(logsDir, 'logsDir');
+    validateVisiblePath(reportsDir, 'reportsDir');
+  } catch (error) {
+    return contextualize(stopped(EXIT_CODES.INVALID_INPUT, { error }), DEFAULT_EXECUTION_CONTEXT);
   }
 
   const injected = adapter != null || mutationSet != null;
   if (injected) {
-    const result = await runGateProofInProcess(options, {
+    const result = await runGateProofInProcess({ ...options, root, logsDir, reportsDir }, {
       executionContext: INJECTED_EXECUTION_CONTEXT,
     });
     return contextualize(result, INJECTED_EXECUTION_CONTEXT);
-  }
-
-  const logsDir = options.logsDir === undefined ? path.join(root, 'logs') : options.logsDir;
-  const reportsDir = options.reportsDir === undefined
-    ? path.join(root, 'reports/generated')
-    : options.reportsDir;
-  if (typeof logsDir !== 'string' || !logsDir.trim()
-    || typeof reportsDir !== 'string' || !reportsDir.trim()) {
-    return contextualize(stopped(EXIT_CODES.INVALID_INPUT), DEFAULT_EXECUTION_CONTEXT);
   }
   let expectedSourceSets;
   let expectedContractFingerprint;

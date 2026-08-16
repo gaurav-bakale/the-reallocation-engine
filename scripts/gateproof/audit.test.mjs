@@ -1137,6 +1137,109 @@ test('all stored count summaries are recomputed during publication and contradic
   }
 });
 
+test('unknown keys are rejected recursively across every evidence-envelope object family', () => {
+  const cleanEnvelope = () => structuredClone(buildEvidence(fixedContext()));
+  const actualEnvelope = () => structuredClone(buildEvidence(actualPipelineContext()));
+  const violationEnvelope = () => {
+    const context = fixedContext({ exit_code: 3, stop_condition: 'CONTRACT_VIOLATION' });
+    context.evaluation.observations = context.evaluation.observations.map((item) => (
+      item.case_id === 'G1:witness' ? { ...item, status: 'violated' } : item
+    ));
+    context.evaluation.violations = [{
+      rule_id: 'G1',
+      case_id: 'G1:witness',
+      detail: 'synthetic schema violation witness',
+    }];
+    return structuredClone(buildEvidence(context));
+  };
+  const adapterErrorEnvelope = () => {
+    const context = fixedContext({ exit_code: 3, stop_condition: 'CONTRACT_VIOLATION' });
+    context.evaluation.adapter_errors = [{
+      rule_id: 'ADAPTER_ERROR',
+      case_id: 'ADAPTER_ERROR:invocation-0001',
+      error_code: 'UNSTABLE_ERROR',
+    }];
+    return structuredClone(buildEvidence(context));
+  };
+  const validationFailureEnvelope = () => {
+    const context = fixedContext({ exit_code: 3, stop_condition: 'CONTRACT_VIOLATION' });
+    context.evaluation.validation_observations = [];
+    return structuredClone(buildEvidence(context));
+  };
+  const mutationEvidenceErrorEnvelope = () => {
+    const context = fixedContext({ exit_code: 4, stop_condition: 'MUTATION_SURVIVED' });
+    context.mutation_results[0].violations.push({
+      rule_id: 'G1',
+      case_id: 'G1:not-in-the-declared-witness-domain',
+      detail: 'synthetic non-witness mutation evidence',
+      mutation_id: context.mutation_results[0].mutation_id,
+      changed_field_count: 0,
+      fixture_class: 'named',
+      value_class: 'boundary',
+      role_id: 'synthetic-schema-role',
+      declared_domain: contract.fixture_domain,
+    });
+    return structuredClone(buildEvidence(context));
+  };
+
+  const probes = [
+    ['envelope', cleanEnvelope, (value) => { value.unapproved = true; }],
+    ['contract', cleanEnvelope, (value) => { value.contract.unapproved = true; }],
+    ['fingerprints', cleanEnvelope, (value) => { value.fingerprints.unapproved = true; }],
+    ['source sets', cleanEnvelope, (value) => { value.source_sets.unapproved = true; }],
+    ['source set', cleanEnvelope, (value) => { value.source_sets.production.unapproved = true; }],
+    ['source manifest member', cleanEnvelope, (value) => { value.source_sets.production.manifest[0].unapproved = true; }],
+    ['coverage', cleanEnvelope, (value) => { value.source_sets.production.coverage.unapproved = true; }],
+    ['case definition', cleanEnvelope, (value) => { value.case_definition.unapproved = true; }],
+    ['generated definition', cleanEnvelope, (value) => { value.case_definition.definition.unapproved = true; }],
+    ['representative values', actualEnvelope, (value) => { value.case_definition.definition.representative_values.unapproved = true; }],
+    ['recommendation boundary', actualEnvelope, (value) => { value.case_definition.definition.recommendation_boundaries[0].unapproved = true; }],
+    ['mutation witness domain', cleanEnvelope, (value) => { value.case_definition.mutation_witness_domain.unapproved = true; }],
+    ['mutation witness record', cleanEnvelope, (value) => { value.case_definition.mutation_witness_domain.records[0].unapproved = true; }],
+    ['relation', cleanEnvelope, (value) => { value.relations[0].unapproved = true; }],
+    ['relation observation', cleanEnvelope, (value) => { value.relations[0].observations[0].unapproved = true; }],
+    ['relation count', cleanEnvelope, (value) => { value.relations[0].held.unapproved = true; }],
+    ['relation coverage', cleanEnvelope, (value) => { value.relations[0].coverage.unapproved = true; }],
+    ['validation', cleanEnvelope, (value) => { value.validation.unapproved = true; }],
+    ['validation observation', cleanEnvelope, (value) => { value.validation.observations[0].unapproved = true; }],
+    ['validation class', cleanEnvelope, (value) => { value.validation.classes[0].unapproved = true; }],
+    ['validation response summary', cleanEnvelope, (value) => { value.validation.classes[0].responses.unapproved = true; }],
+    ['validation reconciliation', cleanEnvelope, (value) => { value.validation.reconciliation.unapproved = true; }],
+    ['validation failure', validationFailureEnvelope, (value) => { value.validation.reconciliation.failures[0].unapproved = true; }],
+    ['production violation', violationEnvelope, (value) => { value.violations[0].unapproved = true; }],
+    ['production violation summary', violationEnvelope, (value) => { value.violation_summary.unapproved = true; }],
+    ['adapter error', adapterErrorEnvelope, (value) => { value.adapter_errors[0].unapproved = true; }],
+    ['adapter error summary', adapterErrorEnvelope, (value) => { value.adapter_error_summary.unapproved = true; }],
+    ['mutations', cleanEnvelope, (value) => { value.mutations.unapproved = true; }],
+    ['mutation result', cleanEnvelope, (value) => { value.mutations.results[0].unapproved = true; }],
+    ['mutation violation', cleanEnvelope, (value) => { value.mutations.results[0].violations[0].unapproved = true; }],
+    ['mutation observed record', actualEnvelope, (value) => { value.mutations.results[0].violations[0].observed.unapproved = true; }],
+    ['mutation counterexample', cleanEnvelope, (value) => { value.mutations.results[0].counterexample.unapproved = true; }],
+    ['mutation declared coverage', cleanEnvelope, (value) => { value.mutations.declared_coverage.unapproved = true; }],
+    ['mutation summary', cleanEnvelope, (value) => { value.mutations.summary.unapproved = true; }],
+    ['mutation evidence error', mutationEvidenceErrorEnvelope, (value) => { value.mutations.mutation_evidence_errors[0].unapproved = true; }],
+    ['counterexample', cleanEnvelope, (value) => { value.counterexamples[0].unapproved = true; }],
+    ['trace reconciliation', cleanEnvelope, (value) => { value.trace_reconciliation.unapproved = true; }],
+    ['environment', cleanEnvelope, (value) => { value.environment.unapproved = true; }],
+    ['Git metadata', cleanEnvelope, (value) => { value.git.unapproved = true; }],
+    ['options', cleanEnvelope, (value) => { value.options.unapproved = true; }],
+    ['outcome', cleanEnvelope, (value) => { value.outcome.unapproved = true; }],
+    ['outcome relation coverage', cleanEnvelope, (value) => { value.outcome.relation_coverage.unapproved = true; }],
+    ['outcome mutation coverage', cleanEnvelope, (value) => { value.outcome.mutation_coverage.unapproved = true; }],
+    ['human attestation', cleanEnvelope, (value) => { value.human_attestation.unapproved = true; }],
+  ];
+
+  for (const [label, factory, mutate] of probes) {
+    const envelope = factory();
+    mutate(envelope);
+    assert.throws(
+      () => renderAssuranceCase(envelope),
+      (error) => isHarnessError(error) && error.reason === 'INVALID_ENVELOPE_SCHEMA',
+      label,
+    );
+  }
+});
+
 test('a failed evidence pair preserves matching failure arrays and status in JSON and Markdown', () => {
   const { root, logsDir, reportsDir } = makeTempDirs();
   try {
