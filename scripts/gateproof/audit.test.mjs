@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +18,52 @@ const HEX_A = 'a'.repeat(64);
 const HEX_B = 'b'.repeat(64);
 const HEX_C = 'c'.repeat(64);
 const HEX_D = 'd'.repeat(64);
+const DECLARED_MUTATIONS = [
+  ['gate-as-vote', 'G1'],
+  ['invalid-value-clamped', 'G8'],
+  ['liveness-ignored', 'G1'],
+  ['missing-is-healthy', 'G8'],
+  ['override-rewrites-machine', 'G7'],
+  ['provenance-dropped', 'G6'],
+  ['timeline-ignored', 'G1'],
+];
+const MANDATORY_UNTESTED_AREAS = [
+  'Truth of supplied upstream posting-liveness evidence.',
+  'Legal correctness of a real visa timeline.',
+  'Human adequacy judgment for this assurance case.',
+];
+const FIXED_TRANSFORMATIONS = [
+  'G1:witness',
+  'G2:witness',
+  'G3:witness',
+  'G4:witness',
+  'G5:witness',
+  'G6:witness',
+  'G7:witness',
+  'G8:witness',
+];
+const FIXED_DEFINITION_CANONICAL = `{"fixture_domain":"${contract.fixture_domain}","transformation_order":${JSON.stringify(FIXED_TRANSFORMATIONS)}}`;
+const FIXED_DEFINITION_FINGERPRINT = createHash('sha256').update(FIXED_DEFINITION_CANONICAL).digest('hex');
+
+function killedMutation(mutationId, targetedRule) {
+  const caseId = `${targetedRule}:witness`;
+  return {
+    mutation_id: mutationId,
+    state: 'killed',
+    targeted_rules: [targetedRule],
+    violations: [{ rule_id: targetedRule, case_id: caseId }],
+    counterexample: {
+      mutation_id: mutationId,
+      rule_id: targetedRule,
+      case_id: caseId,
+      role_id: 'named-alpha',
+      changed_field_count: 1,
+      fixture_class: 'named',
+      value_class: 'boundary',
+      declared_domain: contract.fixture_domain,
+    },
+  };
+}
 
 function fixedContext(overrides = {}) {
   return {
@@ -36,72 +83,35 @@ function fixedContext(overrides = {}) {
     cases: {
       definition: {
         fixture_domain: contract.fixture_domain,
-        fingerprint: HEX_D,
-        transformation_order: ['G1:liveness-zero', 'G8:invalid-required-gate'],
+        fingerprint: FIXED_DEFINITION_FINGERPRINT,
+        transformation_order: FIXED_TRANSFORMATIONS,
       },
       base: [
         { role_id: 'named-alpha' },
         { role_id: 'generated-beta' },
       ],
-      pairs: [
-        { pair_id: 'G1:liveness-zero', relation_id: 'G1' },
-        { pair_id: 'G1:timeline-zero', relation_id: 'G1' },
-        { pair_id: 'G8:liveness:missing', relation_id: 'G8' },
-      ],
+      pairs: FIXED_TRANSFORMATIONS.map((pairId) => ({ pair_id: pairId, relation_id: pairId.split(':')[0] })),
     },
     evaluation: {
       adapter_id: 'production-role-scorer',
       observations: [
-        { rule_id: 'G1', case_id: 'G1:liveness-zero', status: 'held' },
-        { rule_id: 'G1', case_id: 'G1:timeline-zero', status: 'held' },
-        { rule_id: 'G8', case_id: 'G8:liveness:missing', status: 'held' },
+        ...FIXED_TRANSFORMATIONS.map((caseId) => ({ rule_id: caseId.split(':')[0], case_id: caseId, status: 'held' })),
         { rule_id: 'G9', case_id: 'G9:named-alpha', status: 'held' },
+        { rule_id: 'G9', case_id: 'G9:generated-beta', status: 'held' },
+        { rule_id: 'G10', case_id: 'G10:identical-domain-replay', status: 'held' },
       ],
       violations: [],
       validation_observations: [
         {
           rule_id: 'G8',
-          case_id: 'G8:liveness:missing',
+          case_id: 'G8:witness',
           validation_class: 'missing',
           error_code: 'INVALID_INPUT',
         },
       ],
       adapter_errors: [],
     },
-    mutation_results: [
-      {
-        mutation_id: 'gate-as-vote',
-        state: 'killed',
-        targeted_rules: ['G1'],
-        violations: [{ rule_id: 'G1', case_id: 'G1:liveness-zero' }],
-        counterexample: {
-          mutation_id: 'gate-as-vote',
-          rule_id: 'G1',
-          case_id: 'G1:liveness-zero',
-          role_id: 'named-alpha',
-          changed_field_count: 1,
-          fixture_class: 'named',
-          value_class: 'boundary',
-          declared_domain: contract.fixture_domain,
-        },
-      },
-      {
-        mutation_id: 'liveness-ignored',
-        state: 'killed',
-        targeted_rules: ['G1'],
-        violations: [{ rule_id: 'G1', case_id: 'G1:liveness-zero' }],
-        counterexample: {
-          mutation_id: 'liveness-ignored',
-          rule_id: 'G1',
-          case_id: 'G1:liveness-zero',
-          role_id: 'named-alpha',
-          changed_field_count: 1,
-          fixture_class: 'named',
-          value_class: 'boundary',
-          declared_domain: contract.fixture_domain,
-        },
-      },
-    ],
+    mutation_results: DECLARED_MUTATIONS.map(([mutationId, targetedRule]) => killedMutation(mutationId, targetedRule)),
     environment: { node_version: 'v24.0.0', platform: 'darwin', arch: 'arm64' },
     git: {
       available: true,
@@ -111,10 +121,7 @@ function fixedContext(overrides = {}) {
     },
     options: { mode: 'audit', mutation_challenge: true },
     warnings: ['Synthetic fixed-context warning.'],
-    untested_areas: [
-      'Truth of supplied posting-liveness evidence.',
-      'Legal correctness of a real visa timeline.',
-    ],
+    untested_areas: ['Synthetic user-supplied extra unknown.'],
     stop_condition: 'NO_DECLARED_VIOLATION_OBSERVED',
     exit_code: 0,
     trace_tolerance: 0.0001,
@@ -135,11 +142,20 @@ function isHarnessError(error) {
   return error?.code === 'HARNESS_ERROR';
 }
 
+function withEvaluation(context, changes) {
+  return { ...context, evaluation: { ...context.evaluation, ...changes } };
+}
+
+function assertOutputDirsEmpty(logsDir, reportsDir) {
+  assert.deepEqual(fs.readdirSync(logsDir), []);
+  assert.deepEqual(fs.readdirSync(reportsDir), []);
+}
+
 test('JSON and Markdown share run identity, fingerprints, and the exact bounded conclusion', () => {
   const envelope = buildEvidence(fixedContext());
   const markdown = renderAssuranceCase(envelope);
 
-  assert.match(envelope.run_id, /^20260816T120102Z-[a-f0-9]{8}-[a-f0-9]{8}$/);
+  assert.match(envelope.run_id, /^20260816T120102Z-[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}$/);
   assert.match(markdown, new RegExp(envelope.run_id));
   for (const fingerprint of Object.values(envelope.fingerprints)) {
     assert.match(markdown, new RegExp(fingerprint));
@@ -153,26 +169,26 @@ test('every reported relation and mutation count names its stored denominator me
   const envelope = buildEvidence(fixedContext());
   const g1 = envelope.relations.find((relation) => relation.rule_id === 'G1');
 
-  assert.deepEqual(g1.observations.map((item) => item.case_id), ['G1:liveness-zero', 'G1:timeline-zero']);
+  assert.deepEqual(g1.observations.map((item) => item.case_id), ['G1:witness']);
   assert.deepEqual(g1.held, {
-    numerator: 2,
-    denominator: 2,
-    members: ['G1:liveness-zero', 'G1:timeline-zero'],
+    numerator: 1,
+    denominator: 1,
+    members: ['G1:witness'],
   });
   assert.deepEqual(envelope.mutations.summary, {
-    numerator: 2,
-    denominator: 2,
-    members: ['gate-as-vote', 'liveness-ignored'],
+    numerator: 7,
+    denominator: 7,
+    members: DECLARED_MUTATIONS.map(([mutationId]) => mutationId).sort(),
     survivors: [],
   });
   assert.deepEqual(envelope.validation.exercised, {
     denominator: 1,
-    members: ['G8:liveness:missing'],
+    members: ['G8:witness'],
   });
 
   const markdown = renderAssuranceCase(envelope);
-  assert.match(markdown, /G1[^\n]*2\/2[^\n]*G1:liveness-zero, G1:timeline-zero/);
-  assert.match(markdown, /Mutations caught[^\n]*2\/2[^\n]*gate-as-vote, liveness-ignored/);
+  assert.match(markdown, /G1[^\n]*1\/1[^\n]*G1:witness/);
+  assert.match(markdown, /Mutations caught[^\n]*7\/7/);
 });
 
 test('source manifests are sorted and their content determines fingerprints and run IDs', () => {
@@ -235,7 +251,7 @@ test('untested areas and human-attestation absence are carried without a machine
   const envelope = buildEvidence(fixedContext());
   const markdown = renderAssuranceCase(envelope);
 
-  assert.deepEqual(envelope.untested_areas, fixedContext().untested_areas);
+  assert.deepEqual(envelope.untested_areas, [...MANDATORY_UNTESTED_AREAS, ...fixedContext().untested_areas]);
   assert.deepEqual(envelope.human_attestation, { status: 'not-recorded', owner: 'named-human' });
   for (const area of envelope.untested_areas) assert.match(markdown, new RegExp(area.replaceAll('.', '\\.')));
   assert.match(markdown, /Human attestation: `not-recorded`/);
@@ -250,10 +266,194 @@ test('human report exposes the stored snapshot, case domain, validation response
   assert.match(markdown, /Apply threshold: `0\.3`/);
   assert.match(markdown, /Unsettled fields: weights\.role_quality, consider_floor, gate_zero/);
   assert.match(markdown, /Base roles recorded: 2 \(named-alpha, generated-beta\)/);
-  assert.match(markdown, /Relation pairs recorded: 3 \(G1:liveness-zero, G1:timeline-zero, G8:liveness:missing\)/);
-  assert.match(markdown, /missing[^\n]*1[^\n]*G8:liveness:missing[^\n]*INVALID_INPUT/);
-  assert.match(markdown, /Trace observations held: 1\/1 \(G9:named-alpha\)/);
+  assert.match(markdown, /Relation pairs recorded: 8 \(G1:witness, G2:witness/);
+  assert.match(markdown, /missing[^\n]*1[^\n]*G8:witness[^\n]*INVALID_INPUT/);
+  assert.match(markdown, /Trace observations held: 2\/2 \(G9:generated-beta, G9:named-alpha\)/);
   assert.match(markdown, /Trace reconciliation tolerance: `0\.0001`/);
+});
+
+test('only complete successful evidence receives the bounded clean conclusion', () => {
+  const envelope = buildEvidence(fixedContext());
+
+  assert.equal(envelope.outcome.status, 'clean');
+  assert.deepEqual(envelope.outcome.failure_reasons, []);
+  assert.equal(envelope.conclusion, BOUNDED_CONCLUSION);
+});
+
+test('failed exits retain a failure status and cannot emit affirmative assurance claims', () => {
+  const envelope = buildEvidence(fixedContext({ exit_code: 3, stop_condition: 'CONTRACT_VIOLATION' }));
+  const markdown = renderAssuranceCase(envelope);
+
+  assert.equal(envelope.outcome.status, 'failed');
+  assert.ok(envelope.outcome.failure_reasons.includes('NONZERO_EXIT'));
+  assert.equal(envelope.conclusion, null);
+  assert.match(markdown, /Run outcome: `failed`/);
+  assert.match(markdown, /NONZERO_EXIT/);
+  assert.doesNotMatch(markdown, new RegExp(BOUNDED_CONCLUSION.replaceAll('.', '\\.')));
+  assert.doesNotMatch(markdown, /Supplied hard gates controlled decisions|Invalid evidence did not become a recommendation/);
+});
+
+test('renderer rejects a tampered failed outcome that tries to restore the clean conclusion', () => {
+  const envelope = structuredClone(buildEvidence(fixedContext({
+    exit_code: 3,
+    stop_condition: 'CONTRACT_VIOLATION',
+  })));
+  envelope.outcome.status = 'clean';
+  envelope.outcome.failure_reasons = [];
+  envelope.conclusion = BOUNDED_CONCLUSION;
+
+  assert.throws(() => renderAssuranceCase(envelope), isHarnessError);
+});
+
+test('violations and adapter errors remain named in failed JSON and Markdown', () => {
+  const original = fixedContext();
+  const observations = original.evaluation.observations.map((item) => (
+    item.case_id === 'G1:witness' ? { ...item, status: 'violated' } : item
+  ));
+  const violation = { rule_id: 'G1', case_id: 'G1:witness', detail: 'synthetic contract break' };
+  const adapterError = { rule_id: 'ADAPTER_ERROR', case_id: 'ADAPTER_ERROR:invocation-0001', error_code: 'UNSTABLE_ERROR' };
+  const envelope = buildEvidence(withEvaluation({
+    ...original,
+    exit_code: 3,
+    stop_condition: 'CONTRACT_VIOLATION',
+  }, {
+    observations,
+    violations: [violation],
+    adapter_errors: [adapterError],
+  }));
+  const markdown = renderAssuranceCase(envelope);
+
+  assert.equal(envelope.outcome.status, 'failed');
+  assert.deepEqual(envelope.violation_summary.members, ['G1:G1:witness']);
+  assert.deepEqual(envelope.adapter_error_summary.members, ['ADAPTER_ERROR:ADAPTER_ERROR:invocation-0001']);
+  assert.match(markdown, /G1:witness[^\n]*synthetic contract break/);
+  assert.match(markdown, /ADAPTER_ERROR:invocation-0001[^\n]*UNSTABLE_ERROR/);
+  assert.doesNotMatch(markdown, new RegExp(BOUNDED_CONCLUSION.replaceAll('.', '\\.')));
+});
+
+test('incomplete relation or mutation coverage and mutation survivors cannot receive a clean conclusion', () => {
+  const missingRelation = fixedContext();
+  missingRelation.evaluation.observations = missingRelation.evaluation.observations
+    .filter((item) => item.rule_id !== 'G2');
+  const missingMutation = fixedContext();
+  missingMutation.mutation_results = missingMutation.mutation_results.slice(1);
+  const survivor = fixedContext({ exit_code: 4, stop_condition: 'MUTATION_SURVIVED' });
+  survivor.mutation_results = survivor.mutation_results.map((item) => (
+    item.mutation_id === 'gate-as-vote'
+      ? { ...item, state: 'survived', violations: [], counterexample: null }
+      : item
+  ));
+
+  for (const [context, reason] of [
+    [missingRelation, 'INCOMPLETE_RELATION_COVERAGE'],
+    [missingMutation, 'INCOMPLETE_MUTATION_COVERAGE'],
+    [survivor, 'MUTATION_SURVIVORS'],
+  ]) {
+    const envelope = buildEvidence(context);
+    const markdown = renderAssuranceCase(envelope);
+    assert.equal(envelope.outcome.status, 'failed', reason);
+    assert.ok(envelope.outcome.failure_reasons.includes(reason), reason);
+    assert.equal(envelope.conclusion, null, reason);
+    assert.match(markdown, new RegExp(reason), reason);
+    assert.doesNotMatch(markdown, new RegExp(BOUNDED_CONCLUSION.replaceAll('.', '\\.')), reason);
+  }
+});
+
+test('empty evidence domains and contradictory supplied outcomes are rejected', () => {
+  const emptyBase = fixedContext();
+  emptyBase.cases.base = [];
+  assert.throws(() => buildEvidence(emptyBase), /cases\.base must not be empty/);
+
+  const emptyPairs = fixedContext();
+  emptyPairs.cases.pairs = [];
+  assert.throws(() => buildEvidence(emptyPairs), /cases\.pairs must not be empty/);
+
+  const emptyValidation = fixedContext();
+  emptyValidation.evaluation.validation_observations = [];
+  assert.throws(() => buildEvidence(emptyValidation), /validation observations must not be empty/);
+
+  const emptyMutations = fixedContext();
+  emptyMutations.mutation_results = [];
+  assert.throws(() => buildEvidence(emptyMutations), /mutation_results must not be empty/);
+
+  const contradictoryViolation = fixedContext();
+  contradictoryViolation.evaluation.violations = [{ rule_id: 'G1', case_id: 'G1:witness', detail: 'not reflected by status' }];
+  assert.throws(() => buildEvidence(contradictoryViolation), /violation members contradict relation observations/);
+
+  const contradictoryMutation = fixedContext();
+  contradictoryMutation.mutation_results[0] = {
+    ...contradictoryMutation.mutation_results[0],
+    state: 'killed',
+    violations: [],
+    counterexample: null,
+  };
+  assert.throws(() => buildEvidence(contradictoryMutation), /mutation state contradicts targeted violations/);
+});
+
+test('case-definition fingerprint is independently recomputed, checked, and included in run identity', () => {
+  const envelope = buildEvidence(fixedContext());
+
+  assert.equal(envelope.fingerprints.generated_case_definition, FIXED_DEFINITION_FINGERPRINT);
+  assert.ok(envelope.run_id.endsWith(`-${FIXED_DEFINITION_FINGERPRINT.slice(0, 8)}`));
+
+  const mismatched = fixedContext();
+  mismatched.cases.definition.transformation_order = [...FIXED_TRANSFORMATIONS, 'G9:unexpected'];
+  assert.throws(() => buildEvidence(mismatched), /case-definition fingerprint mismatch/);
+});
+
+test('source manifests require canonical contained repository-relative paths and logical uniqueness', () => {
+  const invalidPaths = [
+    '/absolute.mjs',
+    '../escape.mjs',
+    './scripts/a.mjs',
+    'scripts/../a.mjs',
+    'scripts//a.mjs',
+    'scripts/./a.mjs',
+    'scripts\\a.mjs',
+    'C:/absolute.mjs',
+    '.',
+  ];
+  for (const invalidPath of invalidPaths) {
+    const context = fixedContext();
+    context.source_sets.production = [{ path: invalidPath, sha256: HEX_A }];
+    assert.throws(() => buildEvidence(context), /canonical repository-relative path/, invalidPath);
+  }
+
+  const duplicate = fixedContext();
+  duplicate.source_sets.production = [
+    { path: 'scripts/a.mjs', sha256: HEX_A },
+    { path: 'scripts/a.mjs', sha256: HEX_B },
+  ];
+  assert.throws(() => buildEvidence(duplicate), /source paths must be logically unique/);
+});
+
+test('Git metadata rejects incoherent clean, dirty, and unavailable states', () => {
+  const invalidGitStates = [
+    { available: true, commit: '0'.repeat(40), tracked_worktree_state: 'clean', changed_paths: ['scripts/a.mjs'] },
+    { available: true, commit: '0'.repeat(40), tracked_worktree_state: 'dirty', changed_paths: [] },
+    { available: true, commit: '0'.repeat(40), tracked_worktree_state: 'unknown', changed_paths: [] },
+    { available: false, reason: 'not installed', commit: '0'.repeat(40) },
+    { available: false, reason: 'not installed', changed_paths: ['scripts/a.mjs'] },
+    { available: false, reason: 'not installed', tracked_worktree_state: 'clean' },
+  ];
+  for (const git of invalidGitStates) {
+    assert.throws(() => buildEvidence(fixedContext({ git })), /incoherent Git metadata/, JSON.stringify(git));
+  }
+
+  const clean = buildEvidence(fixedContext({
+    git: { available: true, commit: '0'.repeat(40), tracked_worktree_state: 'clean', changed_paths: [] },
+  }));
+  assert.equal(clean.git.tracked_worktree_state, 'clean');
+});
+
+test('mandatory untested areas are always named before optional user additions', () => {
+  const envelope = buildEvidence(fixedContext({ untested_areas: [] }));
+  const markdown = renderAssuranceCase(envelope);
+
+  assert.deepEqual(envelope.untested_areas, MANDATORY_UNTESTED_AREAS);
+  for (const area of MANDATORY_UNTESTED_AREAS) assert.ok(markdown.includes(area));
+  assert.doesNotMatch(markdown, /## Untested areas\n\n- None recorded\./);
+  assert.doesNotMatch(markdown, /human adequacy (?:is|was) (?:established|confirmed|rejected)/i);
 });
 
 test('paired writes refuse collisions and preserve the first pair byte-for-byte', () => {
@@ -298,6 +498,123 @@ test('partial or mismatched writes fail closed, preserve prior artifacts, and le
     assert.deepEqual(fs.readFileSync(firstPaths.markdownPath), firstMarkdown);
     assert.deepEqual(fs.readdirSync(logsDir), [path.basename(firstPaths.jsonPath)]);
     assert.deepEqual(fs.readdirSync(reportsDir), [path.basename(firstPaths.markdownPath)]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('all stored count summaries are recomputed during publication and contradictions fail closed', () => {
+  const tamperers = [
+    (envelope) => { envelope.source_sets.production.coverage.denominator += 1; },
+    (envelope) => { envelope.case_definition.base_domain.denominator += 1; },
+    (envelope) => { envelope.case_definition.relation_domain.members.pop(); },
+    (envelope) => { envelope.validation.exercised.denominator += 1; },
+    (envelope) => { envelope.relations[0].violated.denominator += 1; },
+    (envelope) => { envelope.trace_reconciliation.held.numerator += 1; },
+    (envelope) => { envelope.mutations.summary.denominator += 1; },
+    (envelope) => { envelope.violation_summary.denominator += 1; },
+    (envelope) => { envelope.adapter_error_summary.denominator += 1; },
+    (envelope) => { envelope.counterexamples.pop(); },
+    (envelope) => { envelope.human_attestation.status = 'recorded-by-machine'; },
+  ];
+
+  for (const [index, tamper] of tamperers.entries()) {
+    const { root, logsDir, reportsDir } = makeTempDirs();
+    try {
+      const envelope = structuredClone(buildEvidence(fixedContext()));
+      tamper(envelope);
+      assert.throws(() => writeEvidencePair(envelope, { logsDir, reportsDir }), isHarnessError, `tamperer ${index}`);
+      assertOutputDirsEmpty(logsDir, reportsDir);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test('a failed evidence pair preserves matching failure arrays and status in JSON and Markdown', () => {
+  const { root, logsDir, reportsDir } = makeTempDirs();
+  try {
+    const original = fixedContext({ exit_code: 3, stop_condition: 'CONTRACT_VIOLATION' });
+    original.evaluation.observations = original.evaluation.observations.map((item) => (
+      item.case_id === 'G1:witness' ? { ...item, status: 'violated' } : item
+    ));
+    original.evaluation.violations = [{ rule_id: 'G1', case_id: 'G1:witness', detail: 'stored synthetic break' }];
+    const envelope = buildEvidence(original);
+    const paths = writeEvidencePair(envelope, { logsDir, reportsDir });
+    const stored = JSON.parse(fs.readFileSync(paths.jsonPath, 'utf8'));
+    const markdown = fs.readFileSync(paths.markdownPath, 'utf8');
+
+    assert.equal(stored.outcome.status, 'failed');
+    assert.deepEqual(stored.violation_summary.members, ['G1:G1:witness']);
+    assert.match(markdown, /Run outcome: `failed`/);
+    assert.match(markdown, /G1:witness[^\n]*stored synthetic break/);
+    assert.doesNotMatch(markdown, new RegExp(BOUNDED_CONCLUSION.replaceAll('.', '\\.')));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function injectedFileOps({ failCloseCall = null, failLinkCall = null } = {}) {
+  let closeCalls = 0;
+  let linkCalls = 0;
+  return {
+    openSync: fs.openSync,
+    writeFileSync: fs.writeFileSync,
+    fsyncSync: fs.fsyncSync,
+    readFileSync: fs.readFileSync,
+    closeSync(descriptor) {
+      fs.closeSync(descriptor);
+      closeCalls += 1;
+      if (closeCalls === failCloseCall) {
+        const error = new Error('injected close finalization failure');
+        error.code = 'EIO';
+        throw error;
+      }
+    },
+    linkSync(source, destination) {
+      fs.linkSync(source, destination);
+      linkCalls += 1;
+      assert.ok(fs.readFileSync(destination).length > 0, 'published final must never be an empty placeholder');
+      if (linkCalls === failLinkCall) {
+        const error = new Error('injected link finalization failure');
+        error.code = 'EIO';
+        throw error;
+      }
+    },
+  };
+}
+
+test('injected close failure leaves no finals or temps and the same run retries successfully', () => {
+  const { root, logsDir, reportsDir } = makeTempDirs();
+  try {
+    const envelope = buildEvidence(fixedContext());
+    assert.throws(
+      () => writeEvidencePair(envelope, { logsDir, reportsDir, fileOps: injectedFileOps({ failCloseCall: 1 }) }),
+      isHarnessError,
+    );
+    assertOutputDirsEmpty(logsDir, reportsDir);
+
+    const paths = writeEvidencePair(envelope, { logsDir, reportsDir });
+    assert.ok(fs.statSync(paths.jsonPath).size > 0);
+    assert.ok(fs.statSync(paths.markdownPath).size > 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('injected post-link finalization failure removes complete finals and permits a successful retry', () => {
+  const { root, logsDir, reportsDir } = makeTempDirs();
+  try {
+    const envelope = buildEvidence(fixedContext());
+    assert.throws(
+      () => writeEvidencePair(envelope, { logsDir, reportsDir, fileOps: injectedFileOps({ failLinkCall: 2 }) }),
+      isHarnessError,
+    );
+    assertOutputDirsEmpty(logsDir, reportsDir);
+
+    const paths = writeEvidencePair(envelope, { logsDir, reportsDir });
+    assert.ok(fs.statSync(paths.jsonPath).size > 0);
+    assert.ok(fs.statSync(paths.markdownPath).size > 0);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

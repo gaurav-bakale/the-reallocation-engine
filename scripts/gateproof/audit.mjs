@@ -1,12 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { canonicalJson, sha256, validateContract } from './contract.mjs';
+import { MUTATIONS } from './mutations.mjs';
 
 export const BOUNDED_CONCLUSION = 'No declared contract violation was observed over this recorded run domain.';
 
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
+const GIT_COMMIT_PATTERN = /^[a-f0-9]{40,64}$/;
+const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const CLEAN_STOP_CONDITION = 'NO_DECLARED_VIOLATION_OBSERVED';
+const MANDATORY_UNTESTED_AREAS = Object.freeze([
+  'Truth of supplied upstream posting-liveness evidence.',
+  'Legal correctness of a real visa timeline.',
+  'Human adequacy judgment for this assurance case.',
+]);
+const DECLARED_MUTATIONS = new Map(MUTATIONS.map((item) => [item.id, [...item.targeted_rules]]));
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -22,6 +33,12 @@ function requireArray(value, label) {
   return value;
 }
 
+function requireNonEmptyArray(value, label) {
+  const result = requireArray(value, label);
+  if (result.length === 0) throw new TypeError(`${label} must not be empty`);
+  return result;
+}
+
 function requireFiniteNumber(value, label) {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new TypeError(`${label} must be a finite number`);
   return value;
@@ -35,19 +52,43 @@ function compareRecords(left, right) {
   return canonicalJson(left).localeCompare(canonicalJson(right));
 }
 
+function canonicalRepositoryPath(value, label) {
+  const sourcePath = requireString(value, label);
+  const normalized = path.posix.normalize(sourcePath);
+  const absolute = path.resolve(REPOSITORY_ROOT, normalized);
+  const relative = path.relative(REPOSITORY_ROOT, absolute);
+  const escapesRoot = relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
+  if (sourcePath.includes('\\')
+    || path.posix.isAbsolute(sourcePath)
+    || path.win32.isAbsolute(sourcePath)
+    || normalized === '.'
+    || normalized !== sourcePath
+    || escapesRoot) {
+    throw new TypeError(`${label} must be a canonical repository-relative path: ${sourcePath}`);
+  }
+  return normalized;
+}
+
+function coverage(items, member, label, { nonEmpty = false } = {}) {
+  const members = items.map((item, index) => requireString(member(item, index), `${label}[${index}] member`));
+  if (nonEmpty && members.length === 0) throw new TypeError(`${label} must not be empty`);
+  if (new Set(members).size !== members.length) throw new TypeError(`${label} members must be unique`);
+  return { denominator: members.length, members };
+}
+
+function recordMember(item) {
+  return `${item.rule_id}:${item.case_id}`;
+}
+
 function sourceSet(entries, label) {
-  const manifest = requireArray(entries, `${label} source manifest`).map((entry, index) => {
+  const manifest = requireNonEmptyArray(entries, `${label} source manifest`).map((entry, index) => {
     if (!isPlainObject(entry)) throw new TypeError(`${label} source manifest entry ${index} must be an object`);
-    const sourcePath = requireString(entry.path, `${label} source path`).replaceAll(path.sep, '/');
-    if (path.isAbsolute(sourcePath) || sourcePath === '..' || sourcePath.startsWith('../')) {
-      throw new TypeError(`${label} source path must stay relative: ${sourcePath}`);
-    }
+    const sourcePath = canonicalRepositoryPath(entry.path, `${label} source path`);
     if (!SHA256_PATTERN.test(entry.sha256)) throw new TypeError(`${label} source sha256 must be lowercase hexadecimal`);
     return { path: sourcePath, sha256: entry.sha256 };
   }).sort((left, right) => left.path.localeCompare(right.path));
-  if (manifest.length === 0) throw new TypeError(`${label} source manifest must not be empty`);
   const paths = manifest.map((entry) => entry.path);
-  if (new Set(paths).size !== paths.length) throw new TypeError(`${label} source paths must be unique`);
+  if (new Set(paths).size !== paths.length) throw new TypeError(`${label} source paths must be logically unique`);
   return {
     manifest,
     coverage: { denominator: manifest.length, members: paths },
@@ -69,16 +110,39 @@ function namedCoverage(items, key, label) {
   return { denominator: members.length, members };
 }
 
-function buildRelations(contract, evaluation) {
+function expectedObservationMembers(ruleId, cases) {
+  if (/^G[1-8]$/.test(ruleId)) {
+    return cases.pairs.filter((pair) => pair.relation_id === ruleId).map((pair) => pair.pair_id).sort();
+  }
+  if (ruleId === 'G9') return cases.base.map((role) => `G9:${role.role_id}`).sort();
+  if (ruleId === 'G10') return ['G10:identical-domain-replay'];
+  return [];
+}
+
+function buildRelations(contract, evaluation, cases) {
+  const declaredRuleIds = new Set(contract.rules.map((rule) => rule.id));
   const observations = requireArray(evaluation.observations, 'evaluation.observations')
-    .map((item) => cloneCanonical(item))
+    .map((item, index) => {
+      if (!isPlainObject(item)) throw new TypeError(`evaluation.observations[${index}] must be an object`);
+      requireString(item.rule_id, `evaluation.observations[${index}].rule_id`);
+      requireString(item.case_id, `evaluation.observations[${index}].case_id`);
+      if (!declaredRuleIds.has(item.rule_id)) throw new TypeError(`unknown observation rule: ${item.rule_id}`);
+      if (!['held', 'violated'].includes(item.status)) throw new TypeError(`unknown observation status: ${item.status}`);
+      return cloneCanonical(item);
+    })
     .sort((left, right) => left.rule_id.localeCompare(right.rule_id, undefined, { numeric: true })
       || left.case_id.localeCompare(right.case_id));
+  coverage(observations, recordMember, 'relation observations');
   return contract.rules.map((rule) => {
     const stored = observations.filter((item) => item.rule_id === rule.id);
     const members = namedCoverage(stored, 'case_id', `${rule.id} observations`).members;
+    const expectedMembers = expectedObservationMembers(rule.id, cases);
+    const expectedSet = new Set(expectedMembers);
+    const observedSet = new Set(members);
+    const missingMembers = expectedMembers.filter((item) => !observedSet.has(item));
+    const unexpectedMembers = members.filter((item) => !expectedSet.has(item));
     const heldMembers = stored.filter((item) => item.status === 'held').map((item) => item.case_id);
-    const violatedMembers = stored.filter((item) => item.status !== 'held').map((item) => item.case_id);
+    const violatedMembers = stored.filter((item) => item.status === 'violated').map((item) => item.case_id);
     return {
       rule_id: rule.id,
       evidence_level: rule.evidence_level,
@@ -87,15 +151,29 @@ function buildRelations(contract, evaluation) {
       held: { numerator: heldMembers.length, denominator: stored.length, members: heldMembers },
       violated: { numerator: violatedMembers.length, denominator: stored.length, members: violatedMembers },
       observation_members: members,
+      expected_observation_members: expectedMembers,
+      coverage: {
+        complete: missingMembers.length === 0 && unexpectedMembers.length === 0 && expectedMembers.length > 0,
+        missing_members: missingMembers,
+        unexpected_members: unexpectedMembers,
+      },
     };
   });
 }
 
 function buildValidation(evaluation) {
-  const observations = requireArray(evaluation.validation_observations, 'evaluation.validation_observations')
-    .map((item) => cloneCanonical(item))
+  const observations = requireNonEmptyArray(evaluation.validation_observations, 'validation observations')
+    .map((item, index) => {
+      if (!isPlainObject(item)) throw new TypeError(`validation observations[${index}] must be an object`);
+      requireString(item.rule_id, `validation observations[${index}].rule_id`);
+      requireString(item.case_id, `validation observations[${index}].case_id`);
+      requireString(item.validation_class, `validation observations[${index}].validation_class`);
+      requireString(item.error_code, `validation observations[${index}].error_code`);
+      return cloneCanonical(item);
+    })
     .sort((left, right) => left.validation_class.localeCompare(right.validation_class)
       || left.case_id.localeCompare(right.case_id));
+  coverage(observations, recordMember, 'validation observations');
   const classes = [...new Set(observations.map((item) => item.validation_class))].sort().map((validationClass) => {
     const stored = observations.filter((item) => item.validation_class === validationClass);
     const responses = [...new Set(stored.map((item) => item.error_code))].sort();
@@ -120,26 +198,53 @@ function buildValidation(evaluation) {
 }
 
 function buildMutations(mutationResults) {
-  const results = requireArray(mutationResults, 'mutation_results')
+  const results = requireNonEmptyArray(mutationResults, 'mutation_results')
     .map((item) => cloneCanonical(item))
     .sort((left, right) => left.mutation_id.localeCompare(right.mutation_id));
   namedCoverage(results, 'mutation_id', 'mutation_results');
   for (const result of results) {
-    if (!['killed', 'survived'].includes(result.state)) {
-      throw new TypeError(`mutation ${result.mutation_id} has unknown state: ${result.state}`);
+    const targetedRules = DECLARED_MUTATIONS.get(result.mutation_id);
+    if (!targetedRules) throw new TypeError(`unknown declared mutation: ${result.mutation_id}`);
+    if (canonicalJson(result.targeted_rules) !== canonicalJson(targetedRules)) {
+      throw new TypeError(`mutation targeted rules contradict declaration: ${result.mutation_id}`);
+    }
+    const violations = requireArray(result.violations, `${result.mutation_id}.violations`);
+    const targetedViolations = violations.filter((item) => targetedRules.includes(item.rule_id));
+    const derivedState = targetedViolations.length > 0 ? 'killed' : 'survived';
+    if (result.state !== derivedState) {
+      throw new TypeError(`mutation state contradicts targeted violations: ${result.mutation_id}`);
+    }
+    if ((derivedState === 'killed') !== isPlainObject(result.counterexample)) {
+      throw new TypeError(`mutation counterexample contradicts derived state: ${result.mutation_id}`);
     }
   }
+  const declaredMembers = [...DECLARED_MUTATIONS.keys()].sort();
+  const resultMembers = results.map((item) => item.mutation_id);
+  const resultSet = new Set(resultMembers);
+  const missingMembers = declaredMembers.filter((item) => !resultSet.has(item));
   const members = results.filter((item) => item.state === 'killed').map((item) => item.mutation_id);
   const survivors = results.filter((item) => item.state === 'survived').map((item) => item.mutation_id);
   return {
     results,
-    summary: { numerator: members.length, denominator: results.length, members, survivors },
+    result_coverage: { denominator: resultMembers.length, members: resultMembers },
+    declared_coverage: {
+      denominator: declaredMembers.length,
+      members: declaredMembers,
+      missing_members: missingMembers,
+      complete: missingMembers.length === 0,
+    },
+    summary: { numerator: members.length, denominator: declaredMembers.length, members, survivors },
   };
 }
 
 function normalizeGit(git) {
   if (!isPlainObject(git)) throw new TypeError('git metadata must be an object');
   if (git.available === false) {
+    const fabricatedCommit = git.commit !== undefined && git.commit !== null;
+    const fabricatedPaths = git.changed_paths !== undefined
+      && (!Array.isArray(git.changed_paths) || git.changed_paths.length > 0);
+    const fabricatedState = git.tracked_worktree_state !== undefined && git.tracked_worktree_state !== 'unavailable';
+    if (fabricatedCommit || fabricatedPaths || fabricatedState) throw new TypeError('incoherent Git metadata: unavailable Git carries repository state');
     return {
       available: false,
       commit: null,
@@ -149,9 +254,20 @@ function normalizeGit(git) {
     };
   }
   if (git.available !== true) throw new TypeError('git.available must be boolean');
+  if (!GIT_COMMIT_PATTERN.test(git.commit)) throw new TypeError('incoherent Git metadata: commit must be a hexadecimal object id');
+  if (!['clean', 'dirty'].includes(git.tracked_worktree_state)) {
+    throw new TypeError('incoherent Git metadata: tracked_worktree_state must be clean or dirty');
+  }
   const changedPaths = requireArray(git.changed_paths, 'git.changed_paths')
-    .map((item) => requireString(item, 'git changed path'))
+    .map((item) => canonicalRepositoryPath(item, 'git changed path'))
     .sort();
+  if (new Set(changedPaths).size !== changedPaths.length) throw new TypeError('incoherent Git metadata: changed paths must be unique');
+  if (git.tracked_worktree_state === 'clean' && changedPaths.length !== 0) {
+    throw new TypeError('incoherent Git metadata: clean state has changed paths');
+  }
+  if (git.tracked_worktree_state === 'dirty' && changedPaths.length === 0) {
+    throw new TypeError('incoherent Git metadata: dirty state has no changed paths');
+  }
   return {
     available: true,
     commit: requireString(git.commit, 'git.commit'),
@@ -164,15 +280,42 @@ function buildCaseDefinition(cases) {
   if (!isPlainObject(cases) || !isPlainObject(cases.definition)) {
     throw new TypeError('cases must contain a definition object');
   }
-  const base = requireArray(cases.base, 'cases.base');
-  const pairs = requireArray(cases.pairs, 'cases.pairs');
+  const base = requireNonEmptyArray(cases.base, 'cases.base');
+  const pairs = requireNonEmptyArray(cases.pairs, 'cases.pairs');
   const baseCoverage = namedCoverage(base, 'role_id', 'cases.base');
   const pairCoverage = namedCoverage(pairs, 'pair_id', 'cases.pairs');
-  requireString(cases.definition.fingerprint, 'cases.definition.fingerprint');
+  const definition = cloneCanonical(cases.definition);
+  const suppliedFingerprint = requireString(definition.fingerprint, 'cases.definition.fingerprint');
+  delete definition.fingerprint;
+  const computedFingerprint = sha256(definition);
+  if (suppliedFingerprint !== computedFingerprint) throw new TypeError('case-definition fingerprint mismatch');
   return {
-    definition: cloneCanonical(cases.definition),
+    definition: { ...definition, fingerprint: computedFingerprint },
     base_domain: baseCoverage,
     relation_domain: pairCoverage,
+  };
+}
+
+function deriveOutcome({ exitCode, stopCondition, relations, mutations, violations, adapterErrors }) {
+  const incompleteRelations = relations.filter((relation) => !relation.coverage.complete).map((relation) => relation.rule_id);
+  const failureReasons = [];
+  if (exitCode !== 0) failureReasons.push('NONZERO_EXIT');
+  if (stopCondition !== CLEAN_STOP_CONDITION) failureReasons.push('STOP_CONDITION_MISMATCH');
+  if (violations.length > 0) failureReasons.push('PRODUCTION_VIOLATIONS');
+  if (adapterErrors.length > 0) failureReasons.push('ADAPTER_ERRORS');
+  if (incompleteRelations.length > 0) failureReasons.push('INCOMPLETE_RELATION_COVERAGE');
+  if (!mutations.declared_coverage.complete) failureReasons.push('INCOMPLETE_MUTATION_COVERAGE');
+  if (mutations.summary.survivors.length > 0) failureReasons.push('MUTATION_SURVIVORS');
+  return {
+    status: failureReasons.length === 0 ? 'clean' : 'failed',
+    failure_reasons: failureReasons,
+    relation_coverage: {
+      numerator: relations.length - incompleteRelations.length,
+      denominator: relations.length,
+      members: relations.filter((relation) => relation.coverage.complete).map((relation) => relation.rule_id),
+      missing_members: incompleteRelations,
+    },
+    mutation_coverage: cloneCanonical(mutations.declared_coverage),
   };
 }
 
@@ -185,17 +328,18 @@ export function buildEvidence(context) {
   if (!isPlainObject(context.environment)) throw new TypeError('environment must be an object');
   const productionSources = sourceSet(context.source_sets.production, 'production');
   const verifierSources = sourceSet(context.source_sets.verifier, 'verifier');
+  const caseDefinition = buildCaseDefinition(context.cases);
   const fingerprints = {
     contract: sha256(contract),
     production_source_set: productionSources.fingerprint,
     verifier_source_set: verifierSources.fingerprint,
     implementation_snapshot: sha256(contract.implementation_snapshot),
     fixture_domain: sha256(contract.fixture_domain),
-    generated_case_definition: requireString(context.cases?.definition?.fingerprint, 'cases.definition.fingerprint'),
+    generated_case_definition: caseDefinition.definition.fingerprint,
   };
   const timestamp = requireString(context.timestamp, 'timestamp');
-  const runId = `${timestampSlug(timestamp)}-${fingerprints.contract.slice(0, 8)}-${fingerprints.production_source_set.slice(0, 8)}`;
-  const relations = buildRelations(contract, context.evaluation);
+  const runId = `${timestampSlug(timestamp)}-${fingerprints.contract.slice(0, 8)}-${fingerprints.production_source_set.slice(0, 8)}-${fingerprints.generated_case_definition.slice(0, 8)}`;
+  const relations = buildRelations(contract, context.evaluation, context.cases);
   const validation = buildValidation(context.evaluation);
   const mutations = buildMutations(context.mutation_results);
   const counterexamples = mutations.results
@@ -203,13 +347,47 @@ export function buildEvidence(context) {
     .map((result) => cloneCanonical(result.counterexample))
     .sort(compareRecords);
   const warnings = requireArray(context.warnings, 'warnings').map((item) => requireString(item, 'warning'));
-  const untestedAreas = requireArray(context.untested_areas, 'untested_areas')
+  const extraUntestedAreas = requireArray(context.untested_areas, 'untested_areas')
     .map((item) => requireString(item, 'untested area'));
+  const untestedAreas = [...MANDATORY_UNTESTED_AREAS, ...extraUntestedAreas]
+    .filter((item, index, items) => items.indexOf(item) === index);
   const adapterErrors = requireArray(context.evaluation.adapter_errors, 'evaluation.adapter_errors')
-    .map((item) => cloneCanonical(item)).sort(compareRecords);
+    .map((item, index) => {
+      if (!isPlainObject(item)) throw new TypeError(`evaluation.adapter_errors[${index}] must be an object`);
+      requireString(item.rule_id, `evaluation.adapter_errors[${index}].rule_id`);
+      requireString(item.case_id, `evaluation.adapter_errors[${index}].case_id`);
+      requireString(item.error_code, `evaluation.adapter_errors[${index}].error_code`);
+      return cloneCanonical(item);
+    }).sort(compareRecords);
   const violations = requireArray(context.evaluation.violations, 'evaluation.violations')
-    .map((item) => cloneCanonical(item)).sort(compareRecords);
+    .map((item, index) => {
+      if (!isPlainObject(item)) throw new TypeError(`evaluation.violations[${index}] must be an object`);
+      requireString(item.rule_id, `evaluation.violations[${index}].rule_id`);
+      requireString(item.case_id, `evaluation.violations[${index}].case_id`);
+      requireString(item.detail, `evaluation.violations[${index}].detail`);
+      return cloneCanonical(item);
+    }).sort(compareRecords);
+  const violationSummary = coverage(violations, recordMember, 'violations');
+  const adapterErrorSummary = coverage(adapterErrors, recordMember, 'adapter errors');
+  const observedViolationMembers = relations
+    .flatMap((relation) => relation.observations
+      .filter((item) => item.status === 'violated')
+      .map((item) => recordMember(item)))
+    .sort();
+  if (canonicalJson(observedViolationMembers) !== canonicalJson([...violationSummary.members].sort())) {
+    throw new TypeError('violation members contradict relation observations');
+  }
   const traceRelation = relations.find((relation) => relation.rule_id === 'G9');
+  if (!Number.isInteger(context.exit_code) || context.exit_code < 0) throw new TypeError('exit_code must be a nonnegative integer');
+  const stopCondition = requireString(context.stop_condition, 'stop_condition');
+  const outcome = deriveOutcome({
+    exitCode: context.exit_code,
+    stopCondition,
+    relations,
+    mutations,
+    violations,
+    adapterErrors,
+  });
   return {
     schema_version: 'gateproof-evidence.v1',
     run_id: runId,
@@ -218,12 +396,14 @@ export function buildEvidence(context) {
     contract: cloneCanonical(contract),
     fingerprints,
     source_sets: { production: productionSources, verifier: verifierSources },
-    case_definition: buildCaseDefinition(context.cases),
+    case_definition: caseDefinition,
     adapter_id: requireString(context.evaluation.adapter_id, 'evaluation.adapter_id'),
     relations,
     validation,
     violations,
+    violation_summary: violationSummary,
     adapter_errors: adapterErrors,
+    adapter_error_summary: adapterErrorSummary,
     mutations,
     counterexamples,
     trace_reconciliation: {
@@ -240,11 +420,12 @@ export function buildEvidence(context) {
     git: normalizeGit(context.git),
     options: cloneCanonical(context.options),
     warnings,
-    stop_condition: requireString(context.stop_condition, 'stop_condition'),
+    stop_condition: stopCondition,
     exit_code: context.exit_code,
+    outcome,
     untested_areas: untestedAreas,
     human_attestation: { status: 'not-recorded', owner: 'named-human' },
-    conclusion: BOUNDED_CONCLUSION,
+    conclusion: outcome.status === 'clean' ? BOUNDED_CONCLUSION : null,
   };
 }
 
@@ -272,7 +453,27 @@ function sourceManifestSection(title, sourceSetRecord) {
 /** Render the machine envelope as a bounded, reviewer-readable assurance case. */
 export function renderAssuranceCase(envelope) {
   if (!isPlainObject(envelope)) throw new TypeError('envelope must be an object');
+  verifyEnvelopeIntegrity(envelope);
   const snapshot = envelope.contract.implementation_snapshot;
+  const claimSection = envelope.outcome.status === 'clean' ? [
+    '## Claim, evidence, and limit',
+    '',
+    '| Claim | Evidence | Explicit limit |',
+    '|---|---|---|',
+    '| Supplied hard gates controlled decisions | G1, G2, G3 observations | Does not establish that supplied gate values were true |',
+    '| Invalid evidence did not become a recommendation | G8 cases | Tests only declared invalid classes |',
+    '| Arithmetic and trace labels survived computation | G6 and G9 | Does not authenticate the named records |',
+    '| The verifier detected targeted regressions | Named mutation outcomes and counterexamples | Does not prove detection of every possible bug |',
+    '| The run can be replayed | Contract, source, fixture, and environment fingerprints | Other environments may expose untested behavior |',
+    '',
+  ] : [
+    '## Failure status',
+    '',
+    'No affirmative assurance claim is emitted for this run.',
+    '',
+    `Failure reasons: ${members(envelope.outcome.failure_reasons)}`,
+    '',
+  ];
   const lines = [
     '# GateProof assurance case',
     '',
@@ -282,6 +483,7 @@ export function renderAssuranceCase(envelope) {
     `- Timestamp: \`${envelope.timestamp}\``,
     `- Command mode: \`${envelope.command_mode}\``,
     `- Stop condition: \`${envelope.stop_condition}\` (exit ${envelope.exit_code})`,
+    `- Run outcome: \`${envelope.outcome.status}\``,
     `- Contract: \`${envelope.contract.contract_id}\` v\`${envelope.contract.contract_version}\``,
     `- Fixture domain: \`${envelope.contract.fixture_domain}\``,
     '',
@@ -302,22 +504,13 @@ export function renderAssuranceCase(envelope) {
     `- Base roles recorded: ${envelope.case_definition.base_domain.denominator} (${members(envelope.case_definition.base_domain.members)})`,
     `- Relation pairs recorded: ${envelope.case_definition.relation_domain.denominator} (${members(envelope.case_definition.relation_domain.members)})`,
     '',
-    '## Claim, evidence, and limit',
-    '',
-    '| Claim | Evidence | Explicit limit |',
-    '|---|---|---|',
-    '| Supplied hard gates controlled decisions | G1, G2, G3 observations | Does not establish that supplied gate values were true |',
-    '| Invalid evidence did not become a recommendation | G8 cases | Tests only declared invalid classes |',
-    '| Arithmetic and trace labels survived computation | G6 and G9 | Does not authenticate the named records |',
-    '| The verifier detected targeted regressions | Named mutation outcomes and counterexamples | Does not prove detection of every possible bug |',
-    '| The run can be replayed | Contract, source, fixture, and environment fingerprints | Other environments may expose untested behavior |',
-    '',
+    ...claimSection,
     '## Relation observations',
     '',
-    '| Relation | Evidence level | Held | Named observation members |',
-    '|---|---|---:|---|',
+    '| Relation | Evidence level | Held | Violated | Coverage | Named observation members |',
+    '|---|---|---:|---:|---|---|',
     ...envelope.relations.map((relation) => (
-      `| ${markdownCell(relation.rule_id)} — ${markdownCell(relation.relation)} | ${markdownCell(relation.evidence_level)} | ${relation.held.numerator}/${relation.held.denominator} | ${markdownCell(members(relation.observation_members))} |`
+      `| ${markdownCell(relation.rule_id)} — ${markdownCell(relation.relation)} | ${markdownCell(relation.evidence_level)} | ${relation.held.numerator}/${relation.held.denominator} | ${relation.violated.numerator}/${relation.violated.denominator} | ${relation.coverage.complete ? 'complete' : 'incomplete'} | ${markdownCell(members(relation.observation_members))} |`
     )),
     '',
     '## Validation observations',
@@ -335,11 +528,32 @@ export function renderAssuranceCase(envelope) {
     `- Trace observations held: ${envelope.trace_reconciliation.held.numerator}/${envelope.trace_reconciliation.held.denominator} (${members(envelope.trace_reconciliation.observation_members)})`,
     `- Trace reconciliation tolerance: \`${envelope.trace_reconciliation.tolerance}\``,
     '',
+    '## Production violations',
+    '',
+    `Violations recorded: ${envelope.violation_summary.denominator} (${members(envelope.violation_summary.members)})`,
+    '',
+    '| Rule | Case | Detail |',
+    '|---|---|---|',
+    ...(envelope.violations.length ? envelope.violations.map((item) => (
+      `| ${markdownCell(item.rule_id)} | ${markdownCell(item.case_id)} | ${markdownCell(item.detail)} |`
+    )) : ['| — | — | None recorded |']),
+    '',
+    '## Adapter errors',
+    '',
+    `Adapter errors recorded: ${envelope.adapter_error_summary.denominator} (${members(envelope.adapter_error_summary.members)})`,
+    '',
+    '| Rule | Case | Error code |',
+    '|---|---|---|',
+    ...(envelope.adapter_errors.length ? envelope.adapter_errors.map((item) => (
+      `| ${markdownCell(item.rule_id)} | ${markdownCell(item.case_id)} | ${markdownCell(item.error_code)} |`
+    )) : ['| — | — | None recorded |']),
+    '',
     '## Mutation challenge',
     '',
-    `Mutations caught: ${envelope.mutations.summary.numerator}/${envelope.mutations.summary.denominator} (${members(envelope.mutations.summary.members)})`,
+    `${envelope.outcome.status === 'clean' ? 'Mutations caught' : 'Mutations killed'}: ${envelope.mutations.summary.numerator}/${envelope.mutations.summary.denominator} (${members(envelope.mutations.summary.members)})`,
     '',
     `Survivors: ${members(envelope.mutations.summary.survivors)}`,
+    `Missing declared mutation results: ${members(envelope.mutations.declared_coverage.missing_members)}`,
     '',
     '| Mutation | State | Targeted rules |',
     '|---|---|---|',
@@ -401,10 +615,17 @@ export function renderAssuranceCase(envelope) {
     '',
     `Human attestation: \`${envelope.human_attestation.status}\` (owner: \`${envelope.human_attestation.owner}\`).`,
     '',
-    '## Bounded conclusion',
-    '',
-    envelope.conclusion,
-    '',
+    ...(envelope.conclusion ? [
+      '## Bounded conclusion',
+      '',
+      envelope.conclusion,
+      '',
+    ] : [
+      '## Conclusion status',
+      '',
+      'No clean conclusion emitted for this failed run.',
+      '',
+    ]),
   );
   return lines.join('\n');
 }
@@ -417,39 +638,103 @@ function harnessError(reason, cause = undefined) {
 }
 
 function verifyEnvelopeIntegrity(envelope) {
-  if (!isPlainObject(envelope) || envelope.conclusion !== BOUNDED_CONCLUSION) {
-    throw harnessError('INVALID_ENVELOPE');
+  if (!isPlainObject(envelope)) throw harnessError('INVALID_ENVELOPE');
+  const contract = validateContract(envelope.contract);
+  const rebuiltProductionSources = sourceSet(envelope.source_sets?.production?.manifest, 'production');
+  const rebuiltVerifierSources = sourceSet(envelope.source_sets?.verifier?.manifest, 'verifier');
+  if (canonicalJson(rebuiltProductionSources) !== canonicalJson(envelope.source_sets.production)
+    || canonicalJson(rebuiltVerifierSources) !== canonicalJson(envelope.source_sets.verifier)) {
+    throw harnessError('SOURCE_SET_COUNT_MISMATCH');
+  }
+  const rebuiltCaseDefinition = buildCaseDefinition({
+    definition: envelope.case_definition?.definition,
+    base: envelope.case_definition?.base_domain?.members?.map((roleId) => ({ role_id: roleId })),
+    pairs: envelope.case_definition?.relation_domain?.members?.map((pairId) => ({ pair_id: pairId })),
+  });
+  if (canonicalJson(rebuiltCaseDefinition) !== canonicalJson(envelope.case_definition)) {
+    throw harnessError('CASE_DOMAIN_COUNT_MISMATCH');
   }
   const expected = {
-    contract: sha256(envelope.contract),
-    production_source_set: sha256(envelope.source_sets.production.manifest),
-    verifier_source_set: sha256(envelope.source_sets.verifier.manifest),
-    implementation_snapshot: sha256(envelope.contract.implementation_snapshot),
-    fixture_domain: sha256(envelope.contract.fixture_domain),
-    generated_case_definition: envelope.case_definition.definition.fingerprint,
+    contract: sha256(contract),
+    production_source_set: rebuiltProductionSources.fingerprint,
+    verifier_source_set: rebuiltVerifierSources.fingerprint,
+    implementation_snapshot: sha256(contract.implementation_snapshot),
+    fixture_domain: sha256(contract.fixture_domain),
+    generated_case_definition: rebuiltCaseDefinition.definition.fingerprint,
   };
   if (canonicalJson(expected) !== canonicalJson(envelope.fingerprints)) {
     throw harnessError('FINGERPRINT_MISMATCH');
   }
-  const expectedRunId = `${timestampSlug(envelope.timestamp)}-${expected.contract.slice(0, 8)}-${expected.production_source_set.slice(0, 8)}`;
+  const expectedRunId = `${timestampSlug(envelope.timestamp)}-${expected.contract.slice(0, 8)}-${expected.production_source_set.slice(0, 8)}-${expected.generated_case_definition.slice(0, 8)}`;
   if (envelope.run_id !== expectedRunId) throw harnessError('RUN_ID_MISMATCH');
-  for (const relation of envelope.relations) {
-    const memberIds = relation.observations.map((item) => item.case_id);
-    const heldMembers = relation.observations.filter((item) => item.status === 'held').map((item) => item.case_id);
-    if (canonicalJson(memberIds) !== canonicalJson(relation.observation_members)
-      || canonicalJson(heldMembers) !== canonicalJson(relation.held.members)
-      || relation.held.numerator !== heldMembers.length
-      || relation.held.denominator !== relation.observations.length) {
-      throw harnessError('RELATION_COUNT_MISMATCH');
-    }
+  const relationObservations = requireArray(envelope.relations, 'relations').flatMap((relation) => relation.observations);
+  const rebuiltRelations = buildRelations(contract, { observations: relationObservations }, {
+    base: rebuiltCaseDefinition.base_domain.members.map((roleId) => ({ role_id: roleId })),
+    pairs: rebuiltCaseDefinition.relation_domain.members.map((pairId) => ({
+      pair_id: pairId,
+      relation_id: pairId.split(':')[0],
+    })),
+  });
+  if (canonicalJson(rebuiltRelations) !== canonicalJson(envelope.relations)) {
+    throw harnessError('RELATION_COUNT_MISMATCH');
   }
-  const killed = envelope.mutations.results.filter((item) => item.state === 'killed').map((item) => item.mutation_id);
-  const survivors = envelope.mutations.results.filter((item) => item.state === 'survived').map((item) => item.mutation_id);
-  if (canonicalJson(killed) !== canonicalJson(envelope.mutations.summary.members)
-    || canonicalJson(survivors) !== canonicalJson(envelope.mutations.summary.survivors)
-    || envelope.mutations.summary.numerator !== killed.length
-    || envelope.mutations.summary.denominator !== envelope.mutations.results.length) {
+  const rebuiltValidation = buildValidation({ validation_observations: envelope.validation?.observations });
+  if (canonicalJson(rebuiltValidation) !== canonicalJson(envelope.validation)) {
+    throw harnessError('VALIDATION_COUNT_MISMATCH');
+  }
+  const rebuiltMutations = buildMutations(envelope.mutations?.results);
+  if (canonicalJson(rebuiltMutations) !== canonicalJson(envelope.mutations)) {
     throw harnessError('MUTATION_COUNT_MISMATCH');
+  }
+  const rebuiltCounterexamples = rebuiltMutations.results
+    .filter((result) => result.counterexample !== null && result.counterexample !== undefined)
+    .map((result) => cloneCanonical(result.counterexample))
+    .sort(compareRecords);
+  if (canonicalJson(rebuiltCounterexamples) !== canonicalJson(envelope.counterexamples)) {
+    throw harnessError('COUNTEREXAMPLE_MISMATCH');
+  }
+  const rebuiltViolationSummary = coverage(envelope.violations, recordMember, 'violations');
+  const rebuiltAdapterErrorSummary = coverage(envelope.adapter_errors, recordMember, 'adapter errors');
+  if (canonicalJson(rebuiltViolationSummary) !== canonicalJson(envelope.violation_summary)) {
+    throw harnessError('VIOLATION_COUNT_MISMATCH');
+  }
+  if (canonicalJson(rebuiltAdapterErrorSummary) !== canonicalJson(envelope.adapter_error_summary)) {
+    throw harnessError('ADAPTER_ERROR_COUNT_MISMATCH');
+  }
+  const relationViolationMembers = rebuiltRelations.flatMap((relation) => relation.violated.members
+    .map((caseId) => `${relation.rule_id}:${caseId}`)).sort();
+  if (canonicalJson(relationViolationMembers) !== canonicalJson([...rebuiltViolationSummary.members].sort())) {
+    throw harnessError('VIOLATION_RELATION_MISMATCH');
+  }
+  const traceRelation = rebuiltRelations.find((relation) => relation.rule_id === 'G9');
+  const expectedTrace = {
+    tolerance: requireFiniteNumber(envelope.trace_reconciliation?.tolerance, 'trace tolerance'),
+    held: traceRelation?.held ?? { numerator: 0, denominator: 0, members: [] },
+    violated: traceRelation?.violated ?? { numerator: 0, denominator: 0, members: [] },
+    observation_members: traceRelation?.observation_members ?? [],
+  };
+  if (canonicalJson(expectedTrace) !== canonicalJson(envelope.trace_reconciliation)) {
+    throw harnessError('TRACE_COUNT_MISMATCH');
+  }
+  const expectedOutcome = deriveOutcome({
+    exitCode: envelope.exit_code,
+    stopCondition: envelope.stop_condition,
+    relations: rebuiltRelations,
+    mutations: rebuiltMutations,
+    violations: envelope.violations,
+    adapterErrors: envelope.adapter_errors,
+  });
+  if (canonicalJson(expectedOutcome) !== canonicalJson(envelope.outcome)) throw harnessError('OUTCOME_MISMATCH');
+  const expectedConclusion = expectedOutcome.status === 'clean' ? BOUNDED_CONCLUSION : null;
+  if (envelope.conclusion !== expectedConclusion) throw harnessError('CONCLUSION_MISMATCH');
+  if (canonicalJson(normalizeGit(envelope.git)) !== canonicalJson(envelope.git)) throw harnessError('GIT_METADATA_MISMATCH');
+  if (!Array.isArray(envelope.untested_areas)
+    || MANDATORY_UNTESTED_AREAS.some((item, index) => envelope.untested_areas[index] !== item)
+    || new Set(envelope.untested_areas).size !== envelope.untested_areas.length) {
+    throw harnessError('UNTESTED_AREAS_MISMATCH');
+  }
+  if (canonicalJson(envelope.human_attestation) !== canonicalJson({ status: 'not-recorded', owner: 'named-human' })) {
+    throw harnessError('HUMAN_ATTESTATION_MISMATCH');
   }
 }
 
@@ -461,28 +746,41 @@ function verifyPairAgreement(envelope, jsonText, markdown) {
     throw harnessError('JSON_REOPEN_MISMATCH', error);
   }
   verifyEnvelopeIntegrity(stored);
-  if (stored.run_id !== envelope.run_id || stored.conclusion !== envelope.conclusion) {
+  if (canonicalJson(stored) !== canonicalJson(envelope)) {
     throw harnessError('PAIR_IDENTITY_MISMATCH');
   }
-  const requiredMarkdownValues = [stored.run_id, stored.conclusion, ...Object.values(stored.fingerprints)];
-  if (requiredMarkdownValues.some((value) => !markdown.includes(value))) {
-    throw harnessError('PAIR_FINGERPRINT_MISMATCH');
+  if (markdown !== renderAssuranceCase(stored)) throw harnessError('PAIR_MARKDOWN_MISMATCH');
+}
+
+function writeClosedTemp(fileOps, tempPath, content, createdPaths) {
+  let descriptor;
+  createdPaths.add(tempPath);
+  try {
+    descriptor = fileOps.openSync(tempPath, 'wx');
+  } catch (error) {
+    if (error?.code === 'EEXIST') createdPaths.delete(tempPath);
+    throw error;
   }
-  for (const relation of stored.relations) {
-    const summary = `${relation.held.numerator}/${relation.held.denominator}`;
-    if (!markdown.includes(summary) || relation.observation_members.some((member) => !markdown.includes(member))) {
-      throw harnessError('PAIR_RELATION_MISMATCH');
-    }
-  }
-  for (const mutation of stored.mutations.results) {
-    if (!markdown.includes(mutation.mutation_id) || !markdown.includes(mutation.state)) {
-      throw harnessError('PAIR_MUTATION_MISMATCH');
-    }
+  try {
+    fileOps.writeFileSync(descriptor, content, { encoding: 'utf8' });
+    fileOps.fsyncSync(descriptor);
+  } finally {
+    fileOps.closeSync(descriptor);
   }
 }
 
-/** Atomically publish a no-overwrite JSON/Markdown evidence pair. */
-export function writeEvidencePair(envelope, { logsDir, reportsDir }) {
+function publishCompleteTemp(fileOps, tempPath, finalPath, createdPaths) {
+  createdPaths.add(finalPath);
+  try {
+    fileOps.linkSync(tempPath, finalPath);
+  } catch (error) {
+    if (error?.code === 'EEXIST') createdPaths.delete(finalPath);
+    throw error;
+  }
+}
+
+/** Publish a verified, fail-clean, no-overwrite JSON/Markdown evidence pair. */
+export function writeEvidencePair(envelope, { logsDir, reportsDir, fileOps = fs }) {
   const createdPaths = new Set();
   try {
     verifyEnvelopeIntegrity(envelope);
@@ -498,26 +796,25 @@ export function writeEvidencePair(envelope, { logsDir, reportsDir }) {
     const jsonText = `${JSON.stringify(envelope, null, 2)}\n`;
     const markdown = renderAssuranceCase(envelope);
 
-    fs.writeFileSync(jsonTemp, jsonText, { encoding: 'utf8', flag: 'wx' });
-    createdPaths.add(jsonTemp);
-    fs.writeFileSync(markdownTemp, markdown, { encoding: 'utf8', flag: 'wx' });
-    createdPaths.add(markdownTemp);
+    writeClosedTemp(fileOps, jsonTemp, jsonText, createdPaths);
+    writeClosedTemp(fileOps, markdownTemp, markdown, createdPaths);
+    verifyPairAgreement(
+      envelope,
+      fileOps.readFileSync(jsonTemp, 'utf8'),
+      fileOps.readFileSync(markdownTemp, 'utf8'),
+    );
 
-    for (const finalPath of [jsonPath, markdownPath]) {
-      const descriptor = fs.openSync(finalPath, 'wx');
-      fs.closeSync(descriptor);
-      createdPaths.add(finalPath);
-    }
+    publishCompleteTemp(fileOps, jsonTemp, jsonPath, createdPaths);
+    publishCompleteTemp(fileOps, markdownTemp, markdownPath, createdPaths);
 
-    fs.renameSync(jsonTemp, jsonPath);
-    createdPaths.delete(jsonTemp);
-    fs.renameSync(markdownTemp, markdownPath);
-    createdPaths.delete(markdownTemp);
-
-    const reopenedJson = fs.readFileSync(jsonPath, 'utf8');
-    const reopenedMarkdown = fs.readFileSync(markdownPath, 'utf8');
+    const reopenedJson = fileOps.readFileSync(jsonPath, 'utf8');
+    const reopenedMarkdown = fileOps.readFileSync(markdownPath, 'utf8');
     verifyPairAgreement(envelope, reopenedJson, reopenedMarkdown);
 
+    fs.unlinkSync(jsonTemp);
+    createdPaths.delete(jsonTemp);
+    fs.unlinkSync(markdownTemp);
+    createdPaths.delete(markdownTemp);
     createdPaths.clear();
     return { jsonPath, markdownPath };
   } catch (error) {
