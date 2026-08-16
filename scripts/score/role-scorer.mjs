@@ -26,6 +26,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG, RoleValidationError, applyProfile, renderMarkdown, scoreRoles } from './role-scorer-core.mjs';
 
+function readRoles(source) {
+  let payload;
+  try {
+    payload = JSON.parse(fs.readFileSync(source, 'utf8'));
+  } catch {
+    throw new RoleValidationError([{ role_id: null, path: 'input', reason: 'must be valid JSON' }]);
+  }
+  if (Array.isArray(payload)) return payload;
+  if (payload != null && typeof payload === 'object' && Array.isArray(payload.roles)) return payload.roles;
+  throw new RoleValidationError([{ role_id: null, path: 'roles', reason: 'must be an array or an object with a roles array' }]);
+}
+
 function main() {
   const args = process.argv.slice(2);
   const src = args.find((a) => !a.startsWith('--'));
@@ -34,12 +46,10 @@ function main() {
   const oi = args.indexOf('--out-dir'); const outDir = oi >= 0 ? args[oi + 1] : path.dirname(src);
   const mi = args.indexOf('--md'); const mdOut = mi >= 0 ? args[mi + 1] : path.join(outDir, 'role-scores.md');
 
-  let roles = JSON.parse(fs.readFileSync(src, 'utf8'));
-  if (!Array.isArray(roles)) roles = roles.roles || [];
-
   const { w, needsSponsor } = applyProfile(CONFIG.weights, profile);
   let scored;
   try {
+    const roles = readRoles(src);
     scored = scoreRoles(roles, profile);
   } catch (error) {
     if (!(error instanceof RoleValidationError)) throw error;

@@ -56,12 +56,17 @@ function validateSource(value, path, issues, roleId) {
 }
 
 function validateEvidenceFactor(role, key, valueKey, required, issues, roleId) {
-  const evidence = role?.[key];
-  if (evidence == null) {
+  const supplied = Object.prototype.hasOwnProperty.call(role, key);
+  if (!supplied) {
     if (required) {
       validateUnitInterval(undefined, `${key}.${valueKey}`, issues, roleId);
       validateSource(undefined, `${key}.source`, issues, roleId);
     }
+    return;
+  }
+  const evidence = role[key];
+  if (evidence == null) {
+    issue(issues, roleId, key, 'must be an evidence object');
     return;
   }
   if (typeof evidence !== 'object' || Array.isArray(evidence)) {
