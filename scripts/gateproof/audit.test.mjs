@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
 import { generateCases } from './cases.mjs';
-import { loadContract } from './contract.mjs';
+import { loadContract, sha256 } from './contract.mjs';
 import { evaluateAdapter } from './invariants.mjs';
 import { runMutationChallenge } from './mutations.mjs';
 import { scoreRoles } from '../score/role-scorer-core.mjs';
@@ -46,8 +45,29 @@ const FIXED_TRANSFORMATIONS = [
   'G7:blank-override-reason',
   'G8:liveness:above-one',
 ];
-const FIXED_DEFINITION_CANONICAL = `{"fixture_domain":"${contract.fixture_domain}","transformation_order":${JSON.stringify(FIXED_TRANSFORMATIONS)}}`;
-const FIXED_DEFINITION_FINGERPRINT = createHash('sha256').update(FIXED_DEFINITION_CANONICAL).digest('hex');
+const FIXED_BASE = [
+  { role_id: 'named-alpha' },
+  { role_id: 'generated-beta' },
+];
+const FIXED_BASE_METADATA = {
+  'named-alpha': { fixture_class: 'named', value_class: 'boundary' },
+  'generated-beta': { fixture_class: 'generated', value_class: 'interior' },
+};
+const FIXED_PAIRS = FIXED_TRANSFORMATIONS.map(fixedPair);
+const FIXED_CLASSIFICATION_FINGERPRINT = sha256({
+  base: FIXED_BASE.map((role) => ({ role_id: role.role_id, ...FIXED_BASE_METADATA[role.role_id] })),
+  pairs: FIXED_PAIRS.map((pair) => ({
+    pair_id: pair.pair_id,
+    fixture_class: pair.fixture_class,
+    value_class: pair.value_class,
+  })),
+});
+const FIXED_DEFINITION = {
+  fixture_domain: contract.fixture_domain,
+  transformation_order: FIXED_TRANSFORMATIONS,
+  counterexample_classification_fingerprint: FIXED_CLASSIFICATION_FINGERPRINT,
+};
+const FIXED_DEFINITION_FINGERPRINT = sha256(FIXED_DEFINITION);
 
 function killedMutation(mutationId, targetedRule) {
   const caseId = targetedRule === 'G7'
@@ -74,11 +94,25 @@ function killedMutation(mutationId, targetedRule) {
 }
 
 function fixedPair(pairId) {
-  const pair = { pair_id: pairId, relation_id: pairId.split(':')[0] };
+  const base = { role_id: 'named-alpha', ranking_probe: 0 };
+  const pair = {
+    pair_id: pairId,
+    relation_id: pairId.split(':')[0],
+    fixture_class: 'named',
+    value_class: 'boundary',
+    base,
+    transformed: { ...base, ranking_probe: 1 },
+  };
   if (pairId === 'G7:blank-override-reason') {
-    pair.transformed = { override: { decision: 'Apply', reason: '   ' } };
+    pair.transformed = { ...base, override: { decision: 'Apply', reason: '   ' } };
+    delete pair.transformed.ranking_probe;
+    delete pair.base.ranking_probe;
   }
   if (pairId === 'G8:liveness:above-one') {
+    pair.base = {
+      role_id: 'named-alpha',
+      liveness: { factor: 1, source: 'record' },
+    };
     pair.transformed = {
       role_id: 'invalid-liveness-above-one',
       liveness: { factor: 1.01, source: 'record' },
@@ -104,15 +138,12 @@ function fixedContext(overrides = {}) {
     },
     cases: {
       definition: {
-        fixture_domain: contract.fixture_domain,
+        ...FIXED_DEFINITION,
         fingerprint: FIXED_DEFINITION_FINGERPRINT,
-        transformation_order: FIXED_TRANSFORMATIONS,
       },
-      base: [
-        { role_id: 'named-alpha' },
-        { role_id: 'generated-beta' },
-      ],
-      pairs: FIXED_TRANSFORMATIONS.map(fixedPair),
+      base: structuredClone(FIXED_BASE),
+      base_metadata: structuredClone(FIXED_BASE_METADATA),
+      pairs: structuredClone(FIXED_PAIRS),
     },
     evaluation: {
       adapter_id: 'production-role-scorer',
@@ -188,6 +219,20 @@ function isHarnessError(error) {
 
 function withEvaluation(context, changes) {
   return { ...context, evaluation: { ...context.evaluation, ...changes } };
+}
+
+function refreshCaseDefinitionFingerprint(context) {
+  context.cases.definition.counterexample_classification_fingerprint = sha256({
+    base: context.cases.base.map((role) => ({ role_id: role.role_id, ...context.cases.base_metadata[role.role_id] })),
+    pairs: context.cases.pairs.map((pair) => ({
+      pair_id: pair.pair_id,
+      fixture_class: pair.fixture_class,
+      value_class: pair.value_class,
+    })),
+  });
+  const definition = structuredClone(context.cases.definition);
+  delete definition.fingerprint;
+  context.cases.definition.fingerprint = sha256(definition);
 }
 
 function assertOutputDirsEmpty(logsDir, reportsDir) {
@@ -490,7 +535,15 @@ test('mutation kills are independently re-derived from valid targeted semantic w
 
 test('mutation counterexamples are recomputed with the approved canonical selector', () => {
   const context = fixedContext();
-  context.cases.pairs.push({ pair_id: 'G1:alternate', relation_id: 'G1' });
+  context.cases.pairs.push({
+    pair_id: 'G1:alternate',
+    relation_id: 'G1',
+    fixture_class: 'named',
+    value_class: 'boundary',
+    base: { role_id: 'named-preferred' },
+    transformed: { role_id: 'named-preferred' },
+  });
+  refreshCaseDefinitionFingerprint(context);
   context.evaluation.observations.push({ rule_id: 'G1', case_id: 'G1:alternate', status: 'held' });
   const result = context.mutation_results.find((item) => item.mutation_id === 'gate-as-vote');
   const preferred = { ...result.violations[0], changed_field_count: 0, case_id: 'G1:alternate', role_id: 'named-preferred' };
@@ -622,6 +675,96 @@ test('real pipeline above-one tampering is rendered as an explicit validation fa
   assert.doesNotMatch(markdown, /Invalid evidence did not become a recommendation/);
 });
 
+test('real pipeline rejects a forged canonical counterexample ranked by false mutation metadata', () => {
+  const context = actualPipelineContext();
+  const result = context.mutation_results.find((item) => item.mutation_id === 'gate-as-vote');
+  const witness = result.violations.find((item) => item.case_id === 'G1:timeline-zero');
+  assert.deepEqual({
+    changed_field_count: witness.changed_field_count,
+    fixture_class: witness.fixture_class,
+    value_class: witness.value_class,
+    role_id: witness.role_id,
+  }, {
+    changed_field_count: 1,
+    fixture_class: 'named',
+    value_class: 'boundary',
+    role_id: 'named-ch11-proven-sponsor',
+  });
+
+  Object.assign(witness, {
+    changed_field_count: 0,
+    fixture_class: 'generated',
+    value_class: 'interior',
+    role_id: 'fabricated-ranking-role',
+  });
+  result.counterexample = structuredClone(witness);
+
+  assert.throws(() => buildEvidence(context), /mutation (?:ranking metadata|counterexample)/);
+});
+
+test('real pipeline grounds every mutation ranking field in the recorded witness', () => {
+  const mutations = [
+    ['changed_field_count', 2, 'CHANGED_FIELD_COUNT_MISMATCH'],
+    ['fixture_class', 'generated', 'FIXTURE_CLASS_MISMATCH'],
+    ['value_class', 'interior', 'VALUE_CLASS_MISMATCH'],
+    ['role_id', 'fabricated-ranking-role', 'ROLE_ID_MISMATCH'],
+  ];
+  for (const [field, forgedValue, reason] of mutations) {
+    const context = actualPipelineContext();
+    const result = context.mutation_results.find((item) => item.mutation_id === 'gate-as-vote');
+    const witness = result.violations.find((item) => item.case_id === 'G1:timeline-zero');
+    witness[field] = forgedValue;
+
+    const envelope = buildEvidence(context);
+    assert.equal(envelope.outcome.status, 'failed', field);
+    assert.ok(envelope.outcome.failure_reasons.includes('MUTATION_EVIDENCE_ERRORS'), field);
+    assert.deepEqual(
+      envelope.mutations.mutation_evidence_errors.find((item) => (
+        item.mutation_id === 'gate-as-vote' && item.case_id === 'G1:timeline-zero'
+      )).reasons,
+      [reason],
+      field,
+    );
+    assert.equal(envelope.conclusion, null, field);
+    const markdown = renderAssuranceCase(envelope);
+    assert.match(markdown, new RegExp(reason), field);
+    assert.doesNotMatch(markdown, new RegExp(BOUNDED_CONCLUSION.replaceAll('.', '\\.')), field);
+  }
+});
+
+test('real pipeline grounds changed-field count in the actual pair leaves', () => {
+  const context = actualPipelineContext();
+  const pair = context.cases.pairs.find((item) => item.pair_id === 'G1:timeline-zero');
+  pair.transformed.ranking_probe = 'additional changed leaf';
+
+  assert.throws(() => buildEvidence(context), /mutation state contradicts valid targeted witnesses/);
+});
+
+test('real pipeline rejects case identifiers that contradict recorded classification metadata', () => {
+  const context = actualPipelineContext();
+  const originalCaseId = 'G1:timeline-zero';
+  const forgedCaseId = 'G1:fabricated-ranking-case';
+  context.cases.pairs.find((item) => item.pair_id === originalCaseId).pair_id = forgedCaseId;
+  for (const observation of context.evaluation.observations) {
+    if (observation.case_id === originalCaseId) observation.case_id = forgedCaseId;
+  }
+  for (const result of context.mutation_results) {
+    for (const violation of result.violations) {
+      if (violation.case_id === originalCaseId) violation.case_id = forgedCaseId;
+    }
+    if (result.counterexample?.case_id === originalCaseId) result.counterexample.case_id = forgedCaseId;
+  }
+
+  assert.throws(() => buildEvidence(context), /counterexample classification fingerprint mismatch/);
+});
+
+test('real pipeline rejects relation metadata that contradicts its case identifier', () => {
+  const context = actualPipelineContext();
+  context.cases.pairs.find((item) => item.pair_id === 'G1:timeline-zero').relation_id = 'G2';
+
+  assert.throws(() => buildEvidence(context), /pair relation must match case identifier/);
+});
+
 test('case-definition fingerprint is independently recomputed, checked, and included in run identity', () => {
   const envelope = buildEvidence(fixedContext());
 
@@ -740,6 +883,8 @@ test('all stored count summaries are recomputed during publication and contradic
     (envelope) => { envelope.source_sets.production.coverage.denominator += 1; },
     (envelope) => { envelope.case_definition.base_domain.denominator += 1; },
     (envelope) => { envelope.case_definition.relation_domain.members.pop(); },
+    (envelope) => { envelope.case_definition.mutation_witness_domain.denominator += 1; },
+    (envelope) => { envelope.case_definition.mutation_witness_domain.records[0].changed_field_count += 1; },
     (envelope) => { envelope.validation.exercised.denominator += 1; },
     (envelope) => { envelope.validation.reconciliation.passed.numerator += 1; },
     (envelope) => { envelope.relations[0].violated.denominator += 1; },

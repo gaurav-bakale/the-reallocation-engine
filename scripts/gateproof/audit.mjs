@@ -124,6 +124,148 @@ function expectedObservationMembers(ruleId, cases) {
   return [];
 }
 
+function changedLeaves(left, right, prefix = '') {
+  if (Object.is(left, right)) return [];
+  if (Array.isArray(left) && Array.isArray(right)) {
+    const changes = [];
+    const length = Math.max(left.length, right.length);
+    for (let index = 0; index < length; index += 1) {
+      changes.push(...changedLeaves(left[index], right[index], `${prefix}[${index}]`));
+    }
+    return changes;
+  }
+  if (isPlainObject(left) && isPlainObject(right)) {
+    const changes = [];
+    const keys = [...new Set([...Object.keys(left), ...Object.keys(right)])].sort(compareUtf8);
+    for (const key of keys) {
+      if (key === 'role_id') continue;
+      changes.push(...changedLeaves(left[key], right[key], prefix ? `${prefix}.${key}` : key));
+    }
+    return changes;
+  }
+  return [prefix || '$'];
+}
+
+function roleIds(value) {
+  if (Array.isArray(value)) return value.flatMap(roleIds);
+  if (!isPlainObject(value)) return [];
+  return typeof value.role_id === 'string' && value.role_id.trim() ? [value.role_id] : [];
+}
+
+function normalizeMutationWitnessDomain(value) {
+  const records = requireNonEmptyArray(value?.records, 'mutation witness records').map((item, index) => {
+    if (!isPlainObject(item)) throw new TypeError(`mutation witness records[${index}] must be an object`);
+    const ruleId = requireString(item.rule_id, `mutation witness records[${index}].rule_id`);
+    const caseId = requireString(item.case_id, `mutation witness records[${index}].case_id`);
+    if (!/^G(?:[1-9]|10)$/.test(ruleId)) throw new TypeError(`unknown mutation witness rule: ${ruleId}`);
+    if (ruleId !== 'G10' && !caseId.startsWith(`${ruleId}:`)) {
+      throw new TypeError(`pair relation must match case identifier: ${ruleId} / ${caseId}`);
+    }
+    const changedFields = requireArray(item.changed_fields, `mutation witness records[${index}].changed_fields`)
+      .map((field, fieldIndex) => requireString(field, `mutation witness records[${index}].changed_fields[${fieldIndex}]`));
+    if (new Set(changedFields).size !== changedFields.length) {
+      throw new TypeError(`mutation witness changed fields must be unique: ${ruleId}:${caseId}`);
+    }
+    if (item.changed_field_count !== changedFields.length) {
+      throw new TypeError(`mutation witness changed-field count mismatch: ${ruleId}:${caseId}`);
+    }
+    if (!['named', 'generated'].includes(item.fixture_class)) {
+      throw new TypeError(`mutation witness fixture class is invalid: ${ruleId}:${caseId}`);
+    }
+    if (!['boundary', 'interior'].includes(item.value_class)) {
+      throw new TypeError(`mutation witness value class is invalid: ${ruleId}:${caseId}`);
+    }
+    return {
+      rule_id: ruleId,
+      case_id: caseId,
+      changed_fields: changedFields,
+      changed_field_count: changedFields.length,
+      fixture_class: item.fixture_class,
+      value_class: item.value_class,
+      role_id: requireString(item.role_id, `mutation witness records[${index}].role_id`),
+    };
+  });
+  coverage(records, (item) => `${item.rule_id}:${item.case_id}`, 'mutation witness records');
+  const members = records.map((item) => `${item.rule_id}:${item.case_id}`);
+  const normalized = {
+    denominator: records.length,
+    members,
+    records,
+    fingerprint: sha256(records),
+  };
+  if (value.denominator !== normalized.denominator
+    || canonicalJson(value.members) !== canonicalJson(normalized.members)
+    || value.fingerprint !== normalized.fingerprint) {
+    throw new TypeError('mutation witness domain summary mismatch');
+  }
+  return normalized;
+}
+
+function buildMutationWitnessDomain(cases) {
+  const records = [];
+  for (const [index, pair] of requireNonEmptyArray(cases.pairs, 'cases.pairs').entries()) {
+    if (!isPlainObject(pair)) throw new TypeError(`cases.pairs[${index}] must be an object`);
+    const ruleId = requireString(pair.relation_id, `cases.pairs[${index}].relation_id`);
+    const caseId = requireString(pair.pair_id, `cases.pairs[${index}].pair_id`);
+    if (!caseId.startsWith(`${ruleId}:`)) throw new TypeError(`pair relation must match case identifier: ${ruleId} / ${caseId}`);
+    const identifiers = [...new Set(roleIds(pair.base))].sort(compareUtf8);
+    const changedFields = changedLeaves(pair.base, pair.transformed);
+    records.push({
+      rule_id: ruleId,
+      case_id: caseId,
+      changed_fields: changedFields,
+      changed_field_count: changedFields.length,
+      fixture_class: pair.fixture_class,
+      value_class: pair.value_class,
+      role_id: identifiers[0] ?? caseId,
+    });
+  }
+  for (const [index, role] of requireNonEmptyArray(cases.base, 'cases.base').entries()) {
+    if (!isPlainObject(role)) throw new TypeError(`cases.base[${index}] must be an object`);
+    const roleId = requireString(role.role_id, `cases.base[${index}].role_id`);
+    const metadata = cases.base_metadata?.[roleId] ?? {};
+    records.push({
+      rule_id: 'G9',
+      case_id: `G9:${roleId}`,
+      changed_fields: [],
+      changed_field_count: 0,
+      fixture_class: metadata.fixture_class ?? 'generated',
+      value_class: metadata.value_class ?? 'interior',
+      role_id: roleId,
+    });
+  }
+  records.push({
+    rule_id: 'G10',
+    case_id: 'G10:identical-domain-replay',
+    changed_fields: [],
+    changed_field_count: 0,
+    fixture_class: 'generated',
+    value_class: 'interior',
+    role_id: 'G10:identical-domain-replay',
+  });
+  return normalizeMutationWitnessDomain({
+    denominator: records.length,
+    members: records.map((item) => `${item.rule_id}:${item.case_id}`),
+    records,
+    fingerprint: sha256(records),
+  });
+}
+
+function counterexampleClassificationFingerprint(witnessDomain) {
+  return sha256({
+    base: witnessDomain.records.filter((item) => item.rule_id === 'G9').map((item) => ({
+      role_id: item.role_id,
+      fixture_class: item.fixture_class,
+      value_class: item.value_class,
+    })),
+    pairs: witnessDomain.records.filter((item) => /^G[1-8]$/.test(item.rule_id)).map((item) => ({
+      pair_id: item.case_id,
+      fixture_class: item.fixture_class,
+      value_class: item.value_class,
+    })),
+  });
+}
+
 function buildRelations(contract, evaluation, cases) {
   const declaredRuleIds = new Set(contract.rules.map((rule) => rule.id));
   const observations = requireArray(evaluation.observations, 'evaluation.observations')
@@ -300,20 +442,28 @@ function classifyMutationViolation(item, mutationId, expectedWitnesses, declared
   if (errorCodes.length > 0) reasons.push('ERROR_CODED_MUTATION_EVIDENCE');
   if (isPlainObject(item) && typeof item.case_id === 'string' && item.case_id.includes(':coverage')) {
     reasons.push('COVERAGE_MUTATION_EVIDENCE');
-  } else if (validShape && !expectedWitnesses.get(item.rule_id)?.has(item.case_id)) {
-    reasons.push('NON_WITNESS_MUTATION_EVIDENCE');
+  } else if (validShape) {
+    const expected = expectedWitnesses.get(`${item.rule_id}:${item.case_id}`);
+    if (!expected) {
+      reasons.push('NON_WITNESS_MUTATION_EVIDENCE');
+    } else {
+      if (item.changed_field_count !== expected.changed_field_count) reasons.push('CHANGED_FIELD_COUNT_MISMATCH');
+      if (item.fixture_class !== expected.fixture_class) reasons.push('FIXTURE_CLASS_MISMATCH');
+      if (item.value_class !== expected.value_class) reasons.push('VALUE_CLASS_MISMATCH');
+      if (item.role_id !== expected.role_id) reasons.push('ROLE_ID_MISMATCH');
+    }
   }
   return { semantic: reasons.length === 0, errorCodes, reasons };
 }
 
-function buildMutations(mutationResults, cases, contract) {
+function buildMutations(mutationResults, witnessDomain, contract) {
   const results = requireNonEmptyArray(mutationResults, 'mutation_results')
     .map((item) => cloneCanonical(item))
     .sort((left, right) => compareUtf8(left.mutation_id, right.mutation_id));
   namedCoverage(results, 'mutation_id', 'mutation_results');
-  const expectedWitnesses = new Map(contract.rules.map((rule) => [
-    rule.id,
-    new Set(expectedObservationMembers(rule.id, cases)),
+  const expectedWitnesses = new Map(witnessDomain.records.map((item) => [
+    `${item.rule_id}:${item.case_id}`,
+    item,
   ]));
   const mutationEvidenceErrors = [];
   const reviewedViolationMembers = [];
@@ -426,7 +576,7 @@ function normalizeGit(git) {
   };
 }
 
-function buildCaseDefinition(cases) {
+function buildCaseDefinition(cases, recordedWitnessDomain = null) {
   if (!isPlainObject(cases) || !isPlainObject(cases.definition)) {
     throw new TypeError('cases must contain a definition object');
   }
@@ -434,15 +584,35 @@ function buildCaseDefinition(cases) {
   const pairs = requireNonEmptyArray(cases.pairs, 'cases.pairs');
   const baseCoverage = namedCoverage(base, 'role_id', 'cases.base');
   const pairCoverage = namedCoverage(pairs, 'pair_id', 'cases.pairs');
+  const witnessDomain = recordedWitnessDomain === null
+    ? buildMutationWitnessDomain(cases)
+    : normalizeMutationWitnessDomain(recordedWitnessDomain);
+  const pairedWitnesses = witnessDomain.records.filter((item) => /^G[1-8]$/.test(item.rule_id));
+  const baseWitnesses = witnessDomain.records.filter((item) => item.rule_id === 'G9');
+  const replayWitnesses = witnessDomain.records.filter((item) => item.rule_id === 'G10');
+  if (canonicalJson(pairedWitnesses.map((item) => item.case_id)) !== canonicalJson(pairCoverage.members)
+    || canonicalJson(baseWitnesses.map((item) => item.role_id)) !== canonicalJson(baseCoverage.members)
+    || replayWitnesses.length !== 1
+    || replayWitnesses[0].case_id !== 'G10:identical-domain-replay') {
+    throw new TypeError('mutation witness domain contradicts recorded base or pair cases');
+  }
   const definition = cloneCanonical(cases.definition);
   const suppliedFingerprint = requireString(definition.fingerprint, 'cases.definition.fingerprint');
   delete definition.fingerprint;
+  const suppliedClassificationFingerprint = requireString(
+    definition.counterexample_classification_fingerprint,
+    'cases.definition.counterexample_classification_fingerprint',
+  );
+  if (suppliedClassificationFingerprint !== counterexampleClassificationFingerprint(witnessDomain)) {
+    throw new TypeError('counterexample classification fingerprint mismatch');
+  }
   const computedFingerprint = sha256(definition);
   if (suppliedFingerprint !== computedFingerprint) throw new TypeError('case-definition fingerprint mismatch');
   return {
     definition: { ...definition, fingerprint: computedFingerprint },
     base_domain: baseCoverage,
     relation_domain: pairCoverage,
+    mutation_witness_domain: witnessDomain,
   };
 }
 
@@ -488,6 +658,7 @@ export function buildEvidence(context) {
     implementation_snapshot: sha256(contract.implementation_snapshot),
     fixture_domain: sha256(contract.fixture_domain),
     generated_case_definition: caseDefinition.definition.fingerprint,
+    mutation_witness_domain: caseDefinition.mutation_witness_domain.fingerprint,
   };
   const timestamp = requireString(context.timestamp, 'timestamp');
   const runId = `${timestampSlug(timestamp)}-${fingerprints.contract.slice(0, 8)}-${fingerprints.production_source_set.slice(0, 8)}-${fingerprints.generated_case_definition.slice(0, 8)}`;
@@ -501,7 +672,7 @@ export function buildEvidence(context) {
       return cloneCanonical(item);
     }).sort(compareRecords);
   const validation = buildValidation(context.evaluation, context.cases, relations, adapterErrors);
-  const mutations = buildMutations(context.mutation_results, context.cases, contract);
+  const mutations = buildMutations(context.mutation_results, caseDefinition.mutation_witness_domain, contract);
   const counterexamples = mutations.results
     .filter((result) => result.counterexample !== null && result.counterexample !== undefined)
     .map((result) => cloneCanonical(result.counterexample))
@@ -656,6 +827,8 @@ export function renderAssuranceCase(envelope) {
     `- Definition fingerprint: \`${envelope.case_definition.definition.fingerprint}\``,
     `- Base roles recorded: ${envelope.case_definition.base_domain.denominator} (${members(envelope.case_definition.base_domain.members)})`,
     `- Relation pairs recorded: ${envelope.case_definition.relation_domain.denominator} (${members(envelope.case_definition.relation_domain.members)})`,
+    `- Mutation ranking witnesses recorded: ${envelope.case_definition.mutation_witness_domain.denominator}`,
+    `- Mutation ranking witness fingerprint: \`${envelope.case_definition.mutation_witness_domain.fingerprint}\``,
     '',
     ...claimSection,
     '## Relation observations',
@@ -829,7 +1002,7 @@ function verifyEnvelopeIntegrity(envelope) {
     definition: envelope.case_definition?.definition,
     base: envelope.case_definition?.base_domain?.members?.map((roleId) => ({ role_id: roleId })),
     pairs: envelope.case_definition?.relation_domain?.members?.map((pairId) => ({ pair_id: pairId })),
-  });
+  }, envelope.case_definition?.mutation_witness_domain);
   if (canonicalJson(rebuiltCaseDefinition) !== canonicalJson(envelope.case_definition)) {
     throw harnessError('CASE_DOMAIN_COUNT_MISMATCH');
   }
@@ -840,6 +1013,7 @@ function verifyEnvelopeIntegrity(envelope) {
     implementation_snapshot: sha256(contract.implementation_snapshot),
     fixture_domain: sha256(contract.fixture_domain),
     generated_case_definition: rebuiltCaseDefinition.definition.fingerprint,
+    mutation_witness_domain: rebuiltCaseDefinition.mutation_witness_domain.fingerprint,
   };
   if (canonicalJson(expected) !== canonicalJson(envelope.fingerprints)) {
     throw harnessError('FINGERPRINT_MISMATCH');
@@ -867,7 +1041,11 @@ function verifyEnvelopeIntegrity(envelope) {
   if (canonicalJson(rebuiltValidation) !== canonicalJson(envelope.validation)) {
     throw harnessError('VALIDATION_COUNT_MISMATCH');
   }
-  const rebuiltMutations = buildMutations(envelope.mutations?.results, reconstructedCases, contract);
+  const rebuiltMutations = buildMutations(
+    envelope.mutations?.results,
+    rebuiltCaseDefinition.mutation_witness_domain,
+    contract,
+  );
   if (canonicalJson(rebuiltMutations) !== canonicalJson(envelope.mutations)) {
     throw harnessError('MUTATION_COUNT_MISMATCH');
   }
