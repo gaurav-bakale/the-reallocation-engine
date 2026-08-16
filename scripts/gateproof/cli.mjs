@@ -11,6 +11,7 @@ import { BOUNDED_CONCLUSION, verifyEvidencePair } from './audit.mjs';
 import {
   canonicalJson,
   parseLinkedArtifactFrontmatter,
+  reconcileSnapshotClassification,
   validateContract,
 } from './contract.mjs';
 
@@ -36,19 +37,6 @@ const PRODUCTION_UNSETTLED_FIELDS = Object.freeze([
   'consider_floor',
   'gate_zero',
   'soft_timeline_threshold',
-]);
-const SNAPSHOT_CLASSIFICATION_REGISTRY = Object.freeze([
-  Object.freeze({ snapshot_id: 'SNAPSHOT:consider-floor:below', snapshot_field: 'consider_floor', position: 'below' }),
-  Object.freeze({ snapshot_id: 'SNAPSHOT:consider-floor:at', snapshot_field: 'consider_floor', position: 'at' }),
-  Object.freeze({ snapshot_id: 'SNAPSHOT:consider-floor:above', snapshot_field: 'consider_floor', position: 'above' }),
-  Object.freeze({ snapshot_id: 'SNAPSHOT:apply-threshold:below', snapshot_field: 'apply_threshold', position: 'below' }),
-  Object.freeze({ snapshot_id: 'SNAPSHOT:apply-threshold:at', snapshot_field: 'apply_threshold', position: 'at' }),
-  Object.freeze({ snapshot_id: 'SNAPSHOT:apply-threshold:above', snapshot_field: 'apply_threshold', position: 'above' }),
-  Object.freeze({
-    snapshot_id: 'SNAPSHOT:soft-timeline:above-apply-threshold',
-    snapshot_field: 'soft_timeline_threshold',
-    position: 'above-apply-threshold',
-  }),
 ]);
 const TRACE_TOLERANCE = 0.0001;
 const WORKER_PROTOCOL_VERSION = 1;
@@ -845,9 +833,6 @@ function validateSnapshotClassificationRecord(snapshot, contract) {
     throw new TypeError('worker snapshot classification is malformed');
   }
   const members = new Set();
-  const observedRegistry = [];
-  const heldMembers = [];
-  const violatedMembers = [];
   const recommendations = new Set(Object.keys(contract.recommendation_order));
   for (const observation of snapshot.observations) {
     if (!hasExactKeys(observation, [
@@ -874,33 +859,9 @@ function validateSnapshotClassificationRecord(snapshot, contract) {
       throw new TypeError('worker snapshot observation is malformed');
     }
     members.add(observation.snapshot_id);
-    observedRegistry.push({
-      snapshot_id: observation.snapshot_id,
-      snapshot_field: observation.snapshot_field,
-      position: observation.position,
-    });
-    (observation.status === 'held' ? heldMembers : violatedMembers).push(observation.snapshot_id);
   }
-  if (canonicalJson(observedRegistry) !== canonicalJson(SNAPSHOT_CLASSIFICATION_REGISTRY)) {
-    throw new TypeError('worker snapshot classification registry drifted');
-  }
-  const expectedHeld = {
-    numerator: heldMembers.length,
-    denominator: snapshot.observations.length,
-    members: heldMembers,
-  };
-  const expectedViolated = {
-    numerator: violatedMembers.length,
-    denominator: snapshot.observations.length,
-    members: violatedMembers,
-  };
-  if (!hasExactKeys(snapshot.held, ['numerator', 'denominator', 'members'])
-    || !hasExactKeys(snapshot.violated, ['numerator', 'denominator', 'members'])
-    || canonicalJson(snapshot.held) !== canonicalJson(expectedHeld)
-    || canonicalJson(snapshot.violated) !== canonicalJson(expectedViolated)) {
-    throw new TypeError('worker snapshot summaries contradict observations');
-  }
-  return violatedMembers.length > 0;
+  const reconciled = reconcileSnapshotClassification(contract, snapshot);
+  return reconciled.violated.numerator > 0;
 }
 
 function validateEvaluationRecord(evaluation, contract) {

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   canonicalJson,
   compareUtf8,
+  deriveSnapshotClassificationRegistry,
   sha256,
   validateContract,
 } from './contract.mjs';
@@ -29,16 +30,6 @@ const TRANSFORMATION_ORDER = Object.freeze([
   'G7:blank-override-reason',
   'G8:invalid-required-gate',
 ]);
-const SNAPSHOT_CLASSIFICATION_ORDER = Object.freeze([
-  'SNAPSHOT:consider-floor:below',
-  'SNAPSHOT:consider-floor:at',
-  'SNAPSHOT:consider-floor:above',
-  'SNAPSHOT:apply-threshold:below',
-  'SNAPSHOT:apply-threshold:at',
-  'SNAPSHOT:apply-threshold:above',
-  'SNAPSHOT:soft-timeline:above-apply-threshold',
-]);
-const SNAPSHOT_DELTA = 0.0001;
 
 function clone(value) {
   return structuredClone(value);
@@ -163,48 +154,17 @@ function generateBoundaryRole(roleId, targetComposite, weights, allocationOrder,
 }
 
 function generateSnapshotClassification(contract, allocationOrder) {
-  const snapshot = contract.implementation_snapshot;
-  const definitions = [
-    ['SNAPSHOT:consider-floor:below', 'consider_floor', 'below', snapshot.consider_floor - SNAPSHOT_DELTA],
-    ['SNAPSHOT:consider-floor:at', 'consider_floor', 'at', snapshot.consider_floor],
-    ['SNAPSHOT:consider-floor:above', 'consider_floor', 'above', snapshot.consider_floor + SNAPSHOT_DELTA],
-    ['SNAPSHOT:apply-threshold:below', 'apply_threshold', 'below', snapshot.apply_threshold - SNAPSHOT_DELTA],
-    ['SNAPSHOT:apply-threshold:at', 'apply_threshold', 'at', snapshot.apply_threshold],
-    ['SNAPSHOT:apply-threshold:above', 'apply_threshold', 'above', snapshot.apply_threshold + SNAPSHOT_DELTA],
-  ].map(([snapshotId, snapshotField, position, targetComposite]) => ({
-    snapshot_id: snapshotId,
-    snapshot_field: snapshotField,
-    position,
-    target_composite: Number(targetComposite.toFixed(4)),
+  const registry = deriveSnapshotClassificationRegistry(contract);
+  return registry.map((item) => ({
+    snapshot_id: item.snapshot_id,
     role: generateBoundaryRole(
-      snapshotId.toLowerCase().replaceAll(':', '-'),
-      targetComposite,
-      snapshot.weights,
+      item.role_id,
+      item.expected_composite,
+      contract.implementation_snapshot.weights,
       allocationOrder,
+      { liveness: item.liveness_factor, timeline: item.timeline_factor },
     ),
   }));
-  const softTimeline = 0.5;
-  if (!(softTimeline > snapshot.gate_zero && softTimeline < snapshot.soft_timeline_threshold)) {
-    throw new TypeError('declared soft-timeline snapshot witness is outside the implementation snapshot');
-  }
-  const softTarget = Number((snapshot.apply_threshold + SNAPSHOT_DELTA).toFixed(4));
-  definitions.push({
-    snapshot_id: 'SNAPSHOT:soft-timeline:above-apply-threshold',
-    snapshot_field: 'soft_timeline_threshold',
-    position: 'above-apply-threshold',
-    target_composite: softTarget,
-    role: generateBoundaryRole(
-      'snapshot-soft-timeline-above-apply-threshold',
-      softTarget,
-      snapshot.weights,
-      allocationOrder,
-      { timeline: softTimeline },
-    ),
-  });
-  if (canonicalJson(definitions.map((item) => item.snapshot_id)) !== canonicalJson(SNAPSHOT_CLASSIFICATION_ORDER)) {
-    throw new TypeError('snapshot classification order drifted');
-  }
-  return definitions;
 }
 
 function generateRelationPairs(named, contract) {
@@ -327,18 +287,22 @@ export function generateCases(contract) {
   ];
   const boundaryAllocationOrder = Object.keys(contract.implementation_snapshot.weights).sort();
   const snapshotClassification = generateSnapshotClassification(contract, boundaryAllocationOrder);
+  const snapshotRegistry = deriveSnapshotClassificationRegistry(contract);
   const definitionWithoutFingerprint = {
     fixture_domain: contract.fixture_domain,
     representative_values: clone(REPRESENTATIVE_VALUES),
     recommendation_boundaries: recommendationBoundaries,
     boundary_allocation_order: boundaryAllocationOrder,
-    snapshot_classification_order: [...SNAPSHOT_CLASSIFICATION_ORDER],
-    snapshot_classification_cases: snapshotClassification.map((item) => ({
+    snapshot_classification_order: snapshotRegistry.map((item) => item.snapshot_id),
+    snapshot_classification_cases: snapshotRegistry.map((item) => ({
       snapshot_id: item.snapshot_id,
       snapshot_field: item.snapshot_field,
       position: item.position,
-      target_composite: item.target_composite,
-      role_id: item.role.role_id,
+      target_composite: item.expected_composite,
+      expected_machine_recommendation: item.expected_machine_recommendation,
+      role_id: item.role_id,
+      liveness_factor: item.liveness_factor,
+      timeline_factor: item.timeline_factor,
     })),
     transformation_order: [...TRANSFORMATION_ORDER],
     named_fixture_fingerprint: namedFixtureFingerprint,

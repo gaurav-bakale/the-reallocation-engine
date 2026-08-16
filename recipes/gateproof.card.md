@@ -20,7 +20,7 @@ The operator card is the human view of `recipes/gateproof.md`. The two files cha
 - Contract, scorer snapshot, fixture-domain, recipe, and card versions agree.
 - Exact-zero liveness or timeline gates force a zero composite and a machine `Skip`.
 - Stronger votes cannot rescue a role whose hard gate is closed, and lowering a gate cannot improve the decision.
-- Below/at/above Consider and Apply outputs, plus the soft-timeline asymmetry, match the declared implementation snapshot in a separate seven-observation domain.
+- Below/at/above Consider and Apply outputs, plus the soft-timeline asymmetry, match the declared implementation snapshot in a separate exact seven-observation domain whose expected composites, recommendations, and statuses are independently rederived at every evidence boundary.
 - Missing, malformed, non-finite, negative, or above-one gate evidence is rejected without a recommendation.
 - Accepted source labels remain present in the trace without changing arithmetic.
 - A documented human override remains separate from machine-owned composite, recommendation, reason, and trace.

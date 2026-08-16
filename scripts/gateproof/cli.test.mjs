@@ -210,6 +210,64 @@ test('exact Apply-threshold misclassification exits 3 through the separate snaps
   }
 });
 
+test('parent rejects a coherent seven-member worker forge of normative snapshot semantics', async () => {
+  const root = makeRepositoryCopy();
+  const output = makeOutputDirs();
+  try {
+    mutateWorkerResult(
+      root,
+      "const forged = result.evaluation.snapshot_classification.observations.find((item) => item.snapshot_id === 'SNAPSHOT:consider-floor:below'); forged.expected_composite = 0.9; forged.observed_composite = 0.9; forged.expected_machine_recommendation = 'Apply'; forged.observed_machine_recommendation = 'Apply';",
+    );
+    const result = await runGateProof({
+      mode: 'check',
+      root,
+      logsDir: output.logsDir,
+      reportsDir: output.reportsDir,
+      now: FIXED_NOW,
+    });
+
+    assert.equal(result.exitCode, 6);
+    assert.equal(result.stopCondition, 'HARNESS_ERROR');
+    assert.equal(result.stdout, 'Stop condition: HARNESS_ERROR\n');
+    assert.doesNotMatch(result.stdout, /No declared contract violation/);
+    assert.deepEqual(fs.readdirSync(output.logsDir), []);
+    assert.deepEqual(fs.readdirSync(output.reportsDir), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(output.root, { recursive: true, force: true });
+  }
+});
+
+test('parent rejects coherent one-of-one and six-of-six worker snapshot domains without publication', async () => {
+  for (const size of [1, 6]) {
+    const root = makeRepositoryCopy();
+    const output = makeOutputDirs();
+    try {
+      mutateWorkerResult(
+        root,
+        `result.evaluation.snapshot_classification.observations = result.evaluation.snapshot_classification.observations.slice(0, ${size}); result.evaluation.snapshot_classification.held = { numerator: ${size}, denominator: ${size}, members: result.evaluation.snapshot_classification.observations.map((item) => item.snapshot_id) }; result.evaluation.snapshot_classification.violated = { numerator: 0, denominator: ${size}, members: [] }; result.stdout = result.stdout.replace('Snapshot classification: 7 observations', 'Snapshot classification: ${size} observations');`,
+      );
+      const result = await runGateProof({
+        mode: 'check',
+        root,
+        logsDir: output.logsDir,
+        reportsDir: output.reportsDir,
+        now: FIXED_NOW,
+      });
+
+      assert.equal(result.exitCode, 6, `${size}/${size}`);
+      assert.equal(result.stopCondition, 'HARNESS_ERROR', `${size}/${size}`);
+      assert.equal(result.stdout, 'Stop condition: HARNESS_ERROR\n', `${size}/${size}`);
+      assert.doesNotMatch(result.stdout, /No declared contract violation/, `${size}/${size}`);
+      assert.deepEqual(fs.readdirSync(output.logsDir), [], `${size}/${size}`);
+      assert.deepEqual(fs.readdirSync(output.reportsDir), [], `${size}/${size}`);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(output.root, { recursive: true, force: true });
+    }
+  }
+});
+
 test('check mode rejects undeclared file creation and modification anywhere in the repository tree', async () => {
   const probes = [
     ['undeclared file', "fs.writeFileSync(request.root + '/undeclared-worker-probe.tmp', 'synthetic probe');"],
@@ -318,7 +376,6 @@ test('parent rejects incomplete, unknown, contradictory, or unsafe check worker 
     ['exit/stop contradiction', "result.stopCondition = 'HARNESS_ERROR';"],
     ['evaluation contradiction', "result.evaluation.observations[0].status = 'violated';"],
     ['snapshot summary contradiction', "result.evaluation.snapshot_classification.observations[0].status = 'violated';"],
-    ['missing snapshot member with self-consistent summary', "result.evaluation.snapshot_classification.observations.pop(); result.evaluation.snapshot_classification.held.members.pop(); result.evaluation.snapshot_classification.held.numerator = 6; result.evaluation.snapshot_classification.held.denominator = 6; result.evaluation.snapshot_classification.violated.denominator = 6; result.stdout = result.stdout.replace('Snapshot classification: 7 observations', 'Snapshot classification: 6 observations');"],
     ['unknown snapshot member with self-consistent summary', "result.evaluation.snapshot_classification.observations[0].snapshot_id = 'SNAPSHOT:unknown'; result.evaluation.snapshot_classification.held.members[0] = 'SNAPSHOT:unknown';"],
     ['unknown nested evaluation key', 'result.evaluation.observations[0].unapproved = true;'],
     ['extra conclusion', "result.stdout += 'The scorer is safe.\\n';"],

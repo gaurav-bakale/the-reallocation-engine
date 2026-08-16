@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import {
   canonicalJson,
   compareUtf8,
+  deriveSnapshotClassificationRegistry,
+  reconcileSnapshotClassification,
   sha256,
   validateContract,
 } from './contract.mjs';
@@ -220,7 +222,16 @@ function validateEvidenceEnvelopeSchema(envelope) {
     ).forEach((item, index) => {
       schemaObject(
         item,
-        ['snapshot_id', 'snapshot_field', 'position', 'target_composite', 'role_id'],
+        [
+          'snapshot_id',
+          'snapshot_field',
+          'position',
+          'target_composite',
+          'expected_machine_recommendation',
+          'role_id',
+          'liveness_factor',
+          'timeline_factor',
+        ],
         [],
         `envelope.case_definition.definition.snapshot_classification_cases[${index}]`,
       );
@@ -787,58 +798,34 @@ function buildRelations(contract, evaluation, cases) {
   });
 }
 
-function buildSnapshotClassification(evaluation, cases) {
+function buildSnapshotClassification(contract, evaluation, cases) {
   if (!isPlainObject(evaluation.snapshot_classification)) {
     throw new TypeError('evaluation.snapshot_classification must be an object');
   }
-  const observations = requireNonEmptyArray(
-    evaluation.snapshot_classification.observations,
-    'evaluation.snapshot_classification.observations',
-  ).map((item, index) => {
-    if (!isPlainObject(item)) throw new TypeError(`snapshot observation ${index} must be an object`);
-    requireString(item.snapshot_id, `snapshot observation ${index}.snapshot_id`);
-    requireString(item.snapshot_field, `snapshot observation ${index}.snapshot_field`);
-    requireString(item.position, `snapshot observation ${index}.position`);
-    requireFiniteNumber(item.expected_composite, `snapshot observation ${index}.expected_composite`);
-    if (item.observed_composite !== null) {
-      requireFiniteNumber(item.observed_composite, `snapshot observation ${index}.observed_composite`);
-    }
-    requireString(item.expected_machine_recommendation, `snapshot observation ${index}.expected_machine_recommendation`);
-    if (item.observed_machine_recommendation !== null) {
-      requireString(item.observed_machine_recommendation, `snapshot observation ${index}.observed_machine_recommendation`);
-    }
-    if (!['held', 'violated'].includes(item.status)) throw new TypeError(`unknown snapshot status: ${item.status}`);
-    return cloneCanonical(item);
-  });
-  const members = namedCoverage(observations, 'snapshot_id', 'snapshot observations').members;
-  const expectedMembers = namedCoverage(
+  const registry = deriveSnapshotClassificationRegistry(contract);
+  const expectedMembers = registry.map((item) => item.snapshot_id);
+  const caseMembers = namedCoverage(
     requireNonEmptyArray(cases.snapshot_classification, 'cases.snapshot_classification'),
     'snapshot_id',
     'snapshot classification cases',
   ).members;
-  const expectedSet = new Set(expectedMembers);
-  const observedSet = new Set(members);
-  const missingMembers = expectedMembers.filter((item) => !observedSet.has(item));
-  const unexpectedMembers = members.filter((item) => !expectedSet.has(item));
-  const heldMembers = observations.filter((item) => item.status === 'held').map((item) => item.snapshot_id);
-  const violatedMembers = observations.filter((item) => item.status === 'violated').map((item) => item.snapshot_id);
+  if (canonicalJson(caseMembers) !== canonicalJson(expectedMembers)) {
+    throw new TypeError('snapshot classification must exactly match the normative domain');
+  }
+  const reconciled = reconcileSnapshotClassification(contract, evaluation.snapshot_classification);
   const snapshot = {
     evidence_level: 'implementation-snapshot',
-    observations,
-    held: { numerator: heldMembers.length, denominator: observations.length, members: heldMembers },
-    violated: { numerator: violatedMembers.length, denominator: observations.length, members: violatedMembers },
-    observation_members: members,
+    observations: cloneCanonical(reconciled.observations),
+    held: cloneCanonical(reconciled.held),
+    violated: cloneCanonical(reconciled.violated),
+    observation_members: expectedMembers,
     expected_observation_members: expectedMembers,
     coverage: {
-      complete: missingMembers.length === 0 && unexpectedMembers.length === 0 && expectedMembers.length > 0,
-      missing_members: missingMembers,
-      unexpected_members: unexpectedMembers,
+      complete: true,
+      missing_members: [],
+      unexpected_members: [],
     },
   };
-  if (canonicalJson(evaluation.snapshot_classification.held) !== canonicalJson(snapshot.held)
-    || canonicalJson(evaluation.snapshot_classification.violated) !== canonicalJson(snapshot.violated)) {
-    throw new TypeError('snapshot classification summaries contradict observations');
-  }
   return snapshot;
 }
 
@@ -1111,7 +1098,7 @@ function normalizeGit(git) {
   };
 }
 
-function buildCaseDefinition(cases, recordedWitnessDomain = null) {
+function buildCaseDefinition(contract, cases, recordedWitnessDomain = null) {
   if (!isPlainObject(cases) || !isPlainObject(cases.definition)) {
     throw new TypeError('cases must contain a definition object');
   }
@@ -1121,6 +1108,11 @@ function buildCaseDefinition(cases, recordedWitnessDomain = null) {
   const baseCoverage = namedCoverage(base, 'role_id', 'cases.base');
   const pairCoverage = namedCoverage(pairs, 'pair_id', 'cases.pairs');
   const snapshotCoverage = namedCoverage(snapshotCases, 'snapshot_id', 'cases.snapshot_classification');
+  const snapshotRegistry = deriveSnapshotClassificationRegistry(contract);
+  const expectedSnapshotMembers = snapshotRegistry.map((item) => item.snapshot_id);
+  if (canonicalJson(snapshotCoverage.members) !== canonicalJson(expectedSnapshotMembers)) {
+    throw new TypeError('snapshot classification must exactly match the normative domain');
+  }
   const witnessDomain = recordedWitnessDomain === null
     ? buildMutationWitnessDomain(cases)
     : normalizeMutationWitnessDomain(recordedWitnessDomain);
@@ -1142,6 +1134,20 @@ function buildCaseDefinition(cases, recordedWitnessDomain = null) {
   );
   if (suppliedClassificationFingerprint !== counterexampleClassificationFingerprint(witnessDomain)) {
     throw new TypeError('counterexample classification fingerprint mismatch');
+  }
+  const expectedSnapshotCases = snapshotRegistry.map((item) => ({
+    snapshot_id: item.snapshot_id,
+    snapshot_field: item.snapshot_field,
+    position: item.position,
+    target_composite: item.expected_composite,
+    expected_machine_recommendation: item.expected_machine_recommendation,
+    role_id: item.role_id,
+    liveness_factor: item.liveness_factor,
+    timeline_factor: item.timeline_factor,
+  }));
+  if (canonicalJson(definition.snapshot_classification_order) !== canonicalJson(expectedSnapshotMembers)
+    || canonicalJson(definition.snapshot_classification_cases) !== canonicalJson(expectedSnapshotCases)) {
+    throw new TypeError('snapshot classification definition contradicts the normative domain');
   }
   const computedFingerprint = sha256(definition);
   if (suppliedFingerprint !== computedFingerprint) throw new TypeError('case-definition fingerprint mismatch');
@@ -1207,7 +1213,7 @@ export function buildEvidence(context) {
   if (!isPlainObject(context.environment)) throw new TypeError('environment must be an object');
   const productionSources = sourceSet(context.source_sets.production, 'production');
   const verifierSources = sourceSet(context.source_sets.verifier, 'verifier');
-  const caseDefinition = buildCaseDefinition(context.cases);
+  const caseDefinition = buildCaseDefinition(contract, context.cases);
   const fingerprints = {
     contract: sha256(contract),
     production_source_set: productionSources.fingerprint,
@@ -1220,7 +1226,7 @@ export function buildEvidence(context) {
   const timestamp = requireString(context.timestamp, 'timestamp');
   const runId = `${timestampSlug(timestamp)}-${fingerprints.contract.slice(0, 8)}-${fingerprints.production_source_set.slice(0, 8)}-${fingerprints.generated_case_definition.slice(0, 8)}`;
   const relations = buildRelations(contract, context.evaluation, context.cases);
-  const snapshotClassification = buildSnapshotClassification(context.evaluation, context.cases);
+  const snapshotClassification = buildSnapshotClassification(contract, context.evaluation, context.cases);
   const adapterErrors = requireArray(context.evaluation.adapter_errors, 'evaluation.adapter_errors')
     .map((item, index) => {
       if (!isPlainObject(item)) throw new TypeError(`evaluation.adapter_errors[${index}] must be an object`);
@@ -1666,13 +1672,21 @@ function verifyEnvelopeIntegrity(envelope) {
     || canonicalJson(rebuiltVerifierSources) !== canonicalJson(envelope.source_sets.verifier)) {
     throw harnessError('SOURCE_SET_COUNT_MISMATCH');
   }
-  const rebuiltCaseDefinition = buildCaseDefinition({
-    definition: envelope.case_definition?.definition,
-    base: envelope.case_definition?.base_domain?.members?.map((roleId) => ({ role_id: roleId })),
-    pairs: envelope.case_definition?.relation_domain?.members?.map((pairId) => ({ pair_id: pairId })),
-    snapshot_classification: envelope.case_definition?.snapshot_domain?.members
-      ?.map((snapshotId) => ({ snapshot_id: snapshotId })),
-  }, envelope.case_definition?.mutation_witness_domain);
+  let rebuiltCaseDefinition;
+  try {
+    rebuiltCaseDefinition = buildCaseDefinition(contract, {
+      definition: envelope.case_definition?.definition,
+      base: envelope.case_definition?.base_domain?.members?.map((roleId) => ({ role_id: roleId })),
+      pairs: envelope.case_definition?.relation_domain?.members?.map((pairId) => ({ pair_id: pairId })),
+      snapshot_classification: envelope.case_definition?.snapshot_domain?.members
+        ?.map((snapshotId) => ({ snapshot_id: snapshotId })),
+    }, envelope.case_definition?.mutation_witness_domain);
+  } catch (error) {
+    if (/snapshot classification|implementation snapshot/.test(error?.message ?? '')) {
+      throw harnessError('SNAPSHOT_CLASSIFICATION_DOMAIN_MISMATCH', error);
+    }
+    throw error;
+  }
   if (canonicalJson(rebuiltCaseDefinition) !== canonicalJson(envelope.case_definition)) {
     throw harnessError('CASE_DOMAIN_COUNT_MISMATCH');
   }
@@ -1704,10 +1718,18 @@ function verifyEnvelopeIntegrity(envelope) {
   if (canonicalJson(rebuiltRelations) !== canonicalJson(envelope.relations)) {
     throw harnessError('RELATION_COUNT_MISMATCH');
   }
-  const rebuiltSnapshotClassification = buildSnapshotClassification(
-    { snapshot_classification: envelope.snapshot_classification },
-    reconstructedCases,
-  );
+  let rebuiltSnapshotClassification;
+  try {
+    rebuiltSnapshotClassification = buildSnapshotClassification(contract, {
+      snapshot_classification: {
+        observations: envelope.snapshot_classification?.observations,
+        held: envelope.snapshot_classification?.held,
+        violated: envelope.snapshot_classification?.violated,
+      },
+    }, reconstructedCases);
+  } catch (error) {
+    throw harnessError('SNAPSHOT_CLASSIFICATION_DOMAIN_MISMATCH', error);
+  }
   if (canonicalJson(rebuiltSnapshotClassification) !== canonicalJson(envelope.snapshot_classification)) {
     throw harnessError('SNAPSHOT_CLASSIFICATION_COUNT_MISMATCH');
   }

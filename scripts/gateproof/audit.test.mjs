@@ -13,6 +13,7 @@ import {
   BOUNDED_CONCLUSION,
   buildEvidence,
   renderAssuranceCase,
+  verifyEvidencePair,
   writeEvidencePair,
 } from './audit.mjs';
 
@@ -54,13 +55,47 @@ const FIXED_BASE_METADATA = {
   'generated-beta': { fixture_class: 'generated', value_class: 'interior' },
 };
 const FIXED_PAIRS = FIXED_TRANSFORMATIONS.map(fixedPair);
-const FIXED_SNAPSHOT_CLASSIFICATION = [{
-  snapshot_id: 'SNAPSHOT:consider-floor:at',
-  snapshot_field: 'consider_floor',
-  position: 'at',
-  target_composite: 0.2,
-  role: { role_id: 'snapshot-consider-floor-at' },
-}];
+const FIXED_SNAPSHOT_CASE_DEFINITIONS = [
+  ['SNAPSHOT:consider-floor:below', 'consider_floor', 'below', 0.1999, 'Skip', 'snapshot-consider-floor-below', 1, 1],
+  ['SNAPSHOT:consider-floor:at', 'consider_floor', 'at', 0.2, 'Consider', 'snapshot-consider-floor-at', 1, 1],
+  ['SNAPSHOT:consider-floor:above', 'consider_floor', 'above', 0.2001, 'Consider', 'snapshot-consider-floor-above', 1, 1],
+  ['SNAPSHOT:apply-threshold:below', 'apply_threshold', 'below', 0.2999, 'Consider', 'snapshot-apply-threshold-below', 1, 1],
+  ['SNAPSHOT:apply-threshold:at', 'apply_threshold', 'at', 0.3, 'Apply', 'snapshot-apply-threshold-at', 1, 1],
+  ['SNAPSHOT:apply-threshold:above', 'apply_threshold', 'above', 0.3001, 'Apply', 'snapshot-apply-threshold-above', 1, 1],
+  ['SNAPSHOT:soft-timeline:above-apply-threshold', 'soft_timeline_threshold', 'above-apply-threshold', 0.3001, 'Consider', 'snapshot-soft-timeline-above-apply-threshold', 1, 0.5308],
+].map(([
+  snapshotId,
+  snapshotField,
+  position,
+  targetComposite,
+  expectedRecommendation,
+  roleId,
+  livenessFactor,
+  timelineFactor,
+]) => ({
+  snapshot_id: snapshotId,
+  snapshot_field: snapshotField,
+  position,
+  target_composite: targetComposite,
+  expected_machine_recommendation: expectedRecommendation,
+  role_id: roleId,
+  liveness_factor: livenessFactor,
+  timeline_factor: timelineFactor,
+}));
+const FIXED_SNAPSHOT_CLASSIFICATION = FIXED_SNAPSHOT_CASE_DEFINITIONS.map((item) => ({
+  snapshot_id: item.snapshot_id,
+  role: { role_id: item.role_id },
+}));
+const FIXED_SNAPSHOT_OBSERVATIONS = FIXED_SNAPSHOT_CASE_DEFINITIONS.map((item) => ({
+  snapshot_id: item.snapshot_id,
+  snapshot_field: item.snapshot_field,
+  position: item.position,
+  expected_composite: item.target_composite,
+  observed_composite: item.target_composite,
+  expected_machine_recommendation: item.expected_machine_recommendation,
+  observed_machine_recommendation: item.expected_machine_recommendation,
+  status: 'held',
+}));
 const FIXED_CLASSIFICATION_FINGERPRINT = sha256({
   base: FIXED_BASE.map((role) => ({ role_id: role.role_id, ...FIXED_BASE_METADATA[role.role_id] })),
   pairs: FIXED_PAIRS.map((pair) => ({
@@ -73,14 +108,8 @@ const FIXED_DEFINITION = {
   fixture_domain: contract.fixture_domain,
   transformation_order: FIXED_TRANSFORMATIONS,
   counterexample_classification_fingerprint: FIXED_CLASSIFICATION_FINGERPRINT,
-  snapshot_classification_order: ['SNAPSHOT:consider-floor:at'],
-  snapshot_classification_cases: [{
-    snapshot_id: 'SNAPSHOT:consider-floor:at',
-    snapshot_field: 'consider_floor',
-    position: 'at',
-    target_composite: 0.2,
-    role_id: 'snapshot-consider-floor-at',
-  }],
+  snapshot_classification_order: FIXED_SNAPSHOT_CASE_DEFINITIONS.map((item) => item.snapshot_id),
+  snapshot_classification_cases: structuredClone(FIXED_SNAPSHOT_CASE_DEFINITIONS),
 };
 const FIXED_DEFINITION_FINGERPRINT = sha256(FIXED_DEFINITION);
 
@@ -187,18 +216,13 @@ function fixedContext(overrides = {}) {
       ],
       adapter_errors: [],
       snapshot_classification: {
-        observations: [{
-          snapshot_id: 'SNAPSHOT:consider-floor:at',
-          snapshot_field: 'consider_floor',
-          position: 'at',
-          expected_composite: 0.2,
-          observed_composite: 0.2,
-          expected_machine_recommendation: 'Consider',
-          observed_machine_recommendation: 'Consider',
-          status: 'held',
-        }],
-        held: { numerator: 1, denominator: 1, members: ['SNAPSHOT:consider-floor:at'] },
-        violated: { numerator: 0, denominator: 1, members: [] },
+        observations: structuredClone(FIXED_SNAPSHOT_OBSERVATIONS),
+        held: {
+          numerator: 7,
+          denominator: 7,
+          members: FIXED_SNAPSHOT_OBSERVATIONS.map((item) => item.snapshot_id),
+        },
+        violated: { numerator: 0, denominator: 7, members: [] },
       },
     },
     mutation_results: DECLARED_MUTATIONS.map(([mutationId, targetedRule]) => killedMutation(mutationId, targetedRule)),
@@ -269,6 +293,51 @@ function refreshCaseDefinitionFingerprint(context) {
   context.cases.definition.fingerprint = sha256(definition);
 }
 
+function truncateSnapshotContext(context, size) {
+  const truncated = structuredClone(context);
+  truncated.cases.snapshot_classification = truncated.cases.snapshot_classification.slice(0, size);
+  truncated.cases.definition.snapshot_classification_order = truncated.cases.definition.snapshot_classification_order.slice(0, size);
+  truncated.cases.definition.snapshot_classification_cases = truncated.cases.definition.snapshot_classification_cases.slice(0, size);
+  refreshCaseDefinitionFingerprint(truncated);
+  const observations = truncated.evaluation.snapshot_classification.observations.slice(0, size);
+  const heldMembers = observations.filter((item) => item.status === 'held').map((item) => item.snapshot_id);
+  const violatedMembers = observations.filter((item) => item.status === 'violated').map((item) => item.snapshot_id);
+  truncated.evaluation.snapshot_classification = {
+    observations,
+    held: { numerator: heldMembers.length, denominator: size, members: heldMembers },
+    violated: { numerator: violatedMembers.length, denominator: size, members: violatedMembers },
+  };
+  return truncated;
+}
+
+function coherentUndersizedEnvelope(size) {
+  const envelope = structuredClone(buildEvidence(actualPipelineContext()));
+  const observations = envelope.snapshot_classification.observations.slice(0, size);
+  const members = observations.map((item) => item.snapshot_id);
+  envelope.case_definition.definition.snapshot_classification_order = members;
+  envelope.case_definition.definition.snapshot_classification_cases = envelope.case_definition.definition
+    .snapshot_classification_cases.slice(0, size);
+  const definition = structuredClone(envelope.case_definition.definition);
+  delete definition.fingerprint;
+  const fingerprint = sha256(definition);
+  envelope.case_definition.definition.fingerprint = fingerprint;
+  envelope.case_definition.snapshot_domain = { denominator: size, members };
+  envelope.fingerprints.generated_case_definition = fingerprint;
+  envelope.run_id = envelope.run_id.replace(/[a-f0-9]{8}$/, fingerprint.slice(0, 8));
+  envelope.snapshot_classification.observations = observations;
+  envelope.snapshot_classification.held = { numerator: size, denominator: size, members };
+  envelope.snapshot_classification.violated = { numerator: 0, denominator: size, members: [] };
+  envelope.snapshot_classification.observation_members = members;
+  envelope.snapshot_classification.expected_observation_members = members;
+  envelope.snapshot_classification.coverage = { complete: true, missing_members: [], unexpected_members: [] };
+  return envelope;
+}
+
+function isSnapshotDomainError(error) {
+  return error?.code === 'HARNESS_ERROR'
+    && error?.reason === 'SNAPSHOT_CLASSIFICATION_DOMAIN_MISMATCH';
+}
+
 function assertOutputDirsEmpty(logsDir, reportsDir) {
   assert.deepEqual(fs.readdirSync(logsDir), []);
   assert.deepEqual(fs.readdirSync(reportsDir), []);
@@ -309,6 +378,49 @@ test('evidence and Markdown carry independent implementation-snapshot classifica
   assert.match(markdown, /Implementation-snapshot classification/);
   assert.match(markdown, /7\/7 held/);
   assert.match(markdown, /unsettled snapshot/i);
+});
+
+test('evidence construction rejects coherent one-of-one and six-of-six snapshot domains', () => {
+  for (const size of [1, 6]) {
+    assert.throws(
+      () => buildEvidence(truncateSnapshotContext(actualPipelineContext(), size)),
+      /snapshot classification must exactly match the normative domain/,
+      `${size}/${size}`,
+    );
+  }
+});
+
+test('renderer rejects coherent one-of-one and six-of-six snapshot envelopes', () => {
+  for (const size of [1, 6]) {
+    assert.throws(() => renderAssuranceCase(coherentUndersizedEnvelope(size)), isSnapshotDomainError, `${size}/${size}`);
+  }
+});
+
+test('pair verifier rejects coherent one-of-one and six-of-six snapshot envelopes before Markdown agreement', () => {
+  for (const size of [1, 6]) {
+    const envelope = coherentUndersizedEnvelope(size);
+    assert.throws(
+      () => verifyEvidencePair(envelope, `${JSON.stringify(envelope, null, 2)}\n`, ''),
+      isSnapshotDomainError,
+      `${size}/${size}`,
+    );
+  }
+});
+
+test('paired writer rejects coherent one-of-one and six-of-six snapshot envelopes without publication', () => {
+  for (const size of [1, 6]) {
+    const { root, logsDir, reportsDir } = makeTempDirs();
+    try {
+      assert.throws(
+        () => writeEvidencePair(coherentUndersizedEnvelope(size), { logsDir, reportsDir }),
+        isSnapshotDomainError,
+        `${size}/${size}`,
+      );
+      assertOutputDirsEmpty(logsDir, reportsDir);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
 });
 
 test('snapshot-classification violation suppresses the clean outcome and survives pair verification', () => {

@@ -7,9 +7,12 @@ import test from 'node:test';
 import {
   canonicalJson,
   checkDrift,
+  deriveSnapshotClassification,
+  deriveSnapshotClassificationRegistry,
   fingerprintSourceSet,
   loadContract,
   parseLinkedArtifactFrontmatter,
+  reconcileSnapshotClassification,
   validateContract,
 } from './contract.mjs';
 
@@ -88,6 +91,66 @@ test('contract snapshot requires the declared soft-timeline asymmetry threshold'
 test('stored contract labels the soft-timeline threshold as unsettled policy', () => {
   const storedContract = loadContract('recipes/contracts/role-scorer-gates.v1.json');
   assert.ok(storedContract.implementation_snapshot.unsettled.includes('soft_timeline_threshold'));
+});
+
+test('normative snapshot registry independently derives the exact seven current semantics', () => {
+  assert.deepEqual(deriveSnapshotClassificationRegistry(valid), [
+    { snapshot_id: 'SNAPSHOT:consider-floor:below', snapshot_field: 'consider_floor', position: 'below', role_id: 'snapshot-consider-floor-below', expected_composite: 0.1999, expected_machine_recommendation: 'Skip', liveness_factor: 1, timeline_factor: 1 },
+    { snapshot_id: 'SNAPSHOT:consider-floor:at', snapshot_field: 'consider_floor', position: 'at', role_id: 'snapshot-consider-floor-at', expected_composite: 0.2, expected_machine_recommendation: 'Consider', liveness_factor: 1, timeline_factor: 1 },
+    { snapshot_id: 'SNAPSHOT:consider-floor:above', snapshot_field: 'consider_floor', position: 'above', role_id: 'snapshot-consider-floor-above', expected_composite: 0.2001, expected_machine_recommendation: 'Consider', liveness_factor: 1, timeline_factor: 1 },
+    { snapshot_id: 'SNAPSHOT:apply-threshold:below', snapshot_field: 'apply_threshold', position: 'below', role_id: 'snapshot-apply-threshold-below', expected_composite: 0.2999, expected_machine_recommendation: 'Consider', liveness_factor: 1, timeline_factor: 1 },
+    { snapshot_id: 'SNAPSHOT:apply-threshold:at', snapshot_field: 'apply_threshold', position: 'at', role_id: 'snapshot-apply-threshold-at', expected_composite: 0.3, expected_machine_recommendation: 'Apply', liveness_factor: 1, timeline_factor: 1 },
+    { snapshot_id: 'SNAPSHOT:apply-threshold:above', snapshot_field: 'apply_threshold', position: 'above', role_id: 'snapshot-apply-threshold-above', expected_composite: 0.3001, expected_machine_recommendation: 'Apply', liveness_factor: 1, timeline_factor: 1 },
+    { snapshot_id: 'SNAPSHOT:soft-timeline:above-apply-threshold', snapshot_field: 'soft_timeline_threshold', position: 'above-apply-threshold', role_id: 'snapshot-soft-timeline-above-apply-threshold', expected_composite: 0.3001, expected_machine_recommendation: 'Consider', liveness_factor: 1, timeline_factor: 0.5308 },
+  ]);
+});
+
+test('normative snapshot reconciliation derives status and rejects coherent expected-field forgeries', () => {
+  const observed = deriveSnapshotClassificationRegistry(valid).map((item) => ({
+    snapshot_id: item.snapshot_id,
+    snapshot_field: item.snapshot_field,
+    position: item.position,
+    observed_composite: item.expected_composite,
+    observed_machine_recommendation: item.expected_machine_recommendation,
+  }));
+  const clean = deriveSnapshotClassification(valid, observed);
+  assert.equal(clean.held.numerator, 7);
+
+  const wrongObserved = structuredClone(observed);
+  wrongObserved[0].observed_composite = 0.9;
+  wrongObserved[0].observed_machine_recommendation = 'Apply';
+  const derivedWrong = deriveSnapshotClassification(valid, wrongObserved);
+  assert.deepEqual(derivedWrong.violated.members, ['SNAPSHOT:consider-floor:below']);
+  assert.equal(derivedWrong.observations[0].expected_composite, 0.1999);
+  assert.equal(derivedWrong.observations[0].expected_machine_recommendation, 'Skip');
+
+  const coherentForge = structuredClone(clean);
+  Object.assign(coherentForge.observations[0], {
+    expected_composite: 0.9,
+    observed_composite: 0.9,
+    expected_machine_recommendation: 'Apply',
+    observed_machine_recommendation: 'Apply',
+  });
+  assert.throws(() => reconcileSnapshotClassification(valid, coherentForge), /contradicts the normative derivation/);
+});
+
+test('normative snapshot derivation rejects missing, duplicate, unknown, and reordered members', () => {
+  const observed = deriveSnapshotClassificationRegistry(valid).map((item) => ({
+    snapshot_id: item.snapshot_id,
+    snapshot_field: item.snapshot_field,
+    position: item.position,
+    observed_composite: item.expected_composite,
+    observed_machine_recommendation: item.expected_machine_recommendation,
+  }));
+  const variants = [
+    observed.slice(0, 6),
+    [...observed.slice(0, 6), structuredClone(observed[0])],
+    observed.map((item, index) => index === 0 ? { ...item, snapshot_id: 'SNAPSHOT:unknown' } : item),
+    [observed[1], observed[0], ...observed.slice(2)],
+  ];
+  for (const variant of variants) {
+    assert.throws(() => deriveSnapshotClassification(valid, variant), /exactly match the normative domain/);
+  }
 });
 
 test('contract independently pins the exact seven mutation IDs and targeted rules', () => {

@@ -82,6 +82,20 @@ const APPROVED_MUTATIONS = new Map([
   ['override-rewrites-machine', Object.freeze(['G7'])],
   ['provenance-dropped', Object.freeze(['G6'])],
 ]);
+const SNAPSHOT_CLASSIFICATION_DELTA = 0.0001;
+const SNAPSHOT_OBSERVED_KEYS = new Set([
+  'snapshot_id',
+  'snapshot_field',
+  'position',
+  'observed_composite',
+  'observed_machine_recommendation',
+]);
+const SNAPSHOT_OBSERVATION_KEYS = new Set([
+  ...SNAPSHOT_OBSERVED_KEYS,
+  'expected_composite',
+  'expected_machine_recommendation',
+  'status',
+]);
 
 function fail(message) {
   throw new TypeError(message);
@@ -411,6 +425,154 @@ export function validateContract(value) {
   }
   validateLinkedArtifacts(value.linked_artifacts);
   return value;
+}
+
+function snapshotRecommendation(snapshot, composite, gateFactors) {
+  if (gateFactors.liveness <= snapshot.gate_zero || gateFactors.timeline <= snapshot.gate_zero) return 'Skip';
+  const thresholdRecommendation = composite >= snapshot.apply_threshold
+    ? 'Apply'
+    : composite >= snapshot.consider_floor ? 'Consider' : 'Skip';
+  return thresholdRecommendation === 'Apply' && gateFactors.timeline < snapshot.soft_timeline_threshold
+    ? 'Consider'
+    : thresholdRecommendation;
+}
+
+function normalizedSnapshotComposite(value, label) {
+  const normalized = Number(value.toFixed(4));
+  if (!Number.isFinite(normalized)) fail(`${label} must be finite`);
+  return normalized;
+}
+
+/** Derive the exact independent v1 snapshot-classification domain from contract semantics. */
+export function deriveSnapshotClassificationRegistry(contractValue) {
+  const contract = validateContract(contractValue);
+  const snapshot = contract.implementation_snapshot;
+  const standardGates = Object.freeze({ liveness: 1, timeline: 1 });
+  const softTarget = normalizedSnapshotComposite(
+    snapshot.apply_threshold + SNAPSHOT_CLASSIFICATION_DELTA,
+    'soft-timeline target',
+  );
+  const maximumVoteSum = Object.values(snapshot.weights).reduce((sum, weight) => sum + Math.max(0, weight), 0);
+  const minimumFeasibleTimeline = softTarget / maximumVoteSum;
+  const softTimeline = normalizedSnapshotComposite(
+    (Math.max(snapshot.gate_zero, minimumFeasibleTimeline) + snapshot.soft_timeline_threshold) / 2,
+    'soft-timeline witness',
+  );
+  if (!(softTimeline > snapshot.gate_zero
+    && softTimeline > minimumFeasibleTimeline
+    && softTimeline < snapshot.soft_timeline_threshold)) {
+    fail('soft-timeline witness must be feasible and strictly below soft_timeline_threshold');
+  }
+  const specifications = [
+    ['SNAPSHOT:consider-floor:below', 'consider_floor', 'below', snapshot.consider_floor - SNAPSHOT_CLASSIFICATION_DELTA, standardGates],
+    ['SNAPSHOT:consider-floor:at', 'consider_floor', 'at', snapshot.consider_floor, standardGates],
+    ['SNAPSHOT:consider-floor:above', 'consider_floor', 'above', snapshot.consider_floor + SNAPSHOT_CLASSIFICATION_DELTA, standardGates],
+    ['SNAPSHOT:apply-threshold:below', 'apply_threshold', 'below', snapshot.apply_threshold - SNAPSHOT_CLASSIFICATION_DELTA, standardGates],
+    ['SNAPSHOT:apply-threshold:at', 'apply_threshold', 'at', snapshot.apply_threshold, standardGates],
+    ['SNAPSHOT:apply-threshold:above', 'apply_threshold', 'above', snapshot.apply_threshold + SNAPSHOT_CLASSIFICATION_DELTA, standardGates],
+    [
+      'SNAPSHOT:soft-timeline:above-apply-threshold',
+      'soft_timeline_threshold',
+      'above-apply-threshold',
+      softTarget,
+      Object.freeze({ liveness: 1, timeline: softTimeline }),
+    ],
+  ];
+  const registry = specifications.map(([snapshotId, snapshotField, position, composite, gateFactors]) => {
+    const expectedComposite = normalizedSnapshotComposite(composite, snapshotId);
+    return Object.freeze({
+      snapshot_id: snapshotId,
+      snapshot_field: snapshotField,
+      position,
+      role_id: snapshotId.toLowerCase().replaceAll(':', '-'),
+      expected_composite: expectedComposite,
+      expected_machine_recommendation: snapshotRecommendation(snapshot, expectedComposite, gateFactors),
+      liveness_factor: gateFactors.liveness,
+      timeline_factor: gateFactors.timeline,
+    });
+  });
+  const expectedRecommendations = ['Skip', 'Consider', 'Consider', 'Consider', 'Apply', 'Apply', 'Consider'];
+  if (registry.length !== 7
+    || registry.some((item, index) => item.expected_machine_recommendation !== expectedRecommendations[index])
+    || !(registry[0].expected_composite < snapshot.consider_floor)
+    || registry[1].expected_composite !== snapshot.consider_floor
+    || !(registry[2].expected_composite > snapshot.consider_floor
+      && registry[2].expected_composite < snapshot.apply_threshold)
+    || !(registry[3].expected_composite < snapshot.apply_threshold
+      && registry[3].expected_composite >= snapshot.consider_floor)
+    || registry[4].expected_composite !== snapshot.apply_threshold
+    || !(registry[5].expected_composite > snapshot.apply_threshold)
+    || !(registry[6].expected_composite > snapshot.apply_threshold)) {
+    fail('implementation snapshot cannot produce the exact normative classification domain');
+  }
+  return Object.freeze(registry);
+}
+
+/** Derive expected fields and status solely from the contract plus observed scorer outputs. */
+export function deriveSnapshotClassification(contractValue, observedValues) {
+  const registry = deriveSnapshotClassificationRegistry(contractValue);
+  if (!Array.isArray(observedValues) || observedValues.length !== registry.length) {
+    fail('snapshot classification must exactly match the normative domain');
+  }
+  const observations = observedValues.map((observed, index) => {
+    const label = `snapshot observation ${index}`;
+    requireObject(observed, label);
+    validateKeys(observed, SNAPSHOT_OBSERVED_KEYS, label);
+    validateRequiredKeys(observed, [...SNAPSHOT_OBSERVED_KEYS], label);
+    const expected = registry[index];
+    if (observed.snapshot_id !== expected.snapshot_id
+      || observed.snapshot_field !== expected.snapshot_field
+      || observed.position !== expected.position) {
+      fail('snapshot classification must exactly match the normative domain');
+    }
+    if (observed.observed_composite !== null) {
+      requireFiniteNumber(observed.observed_composite, `${label}.observed_composite`);
+    }
+    if (observed.observed_machine_recommendation !== null) {
+      requireString(observed.observed_machine_recommendation, `${label}.observed_machine_recommendation`);
+    }
+    const status = observed.observed_composite === expected.expected_composite
+      && observed.observed_machine_recommendation === expected.expected_machine_recommendation
+      ? 'held'
+      : 'violated';
+    return {
+      snapshot_id: expected.snapshot_id,
+      snapshot_field: expected.snapshot_field,
+      position: expected.position,
+      expected_composite: expected.expected_composite,
+      observed_composite: observed.observed_composite,
+      expected_machine_recommendation: expected.expected_machine_recommendation,
+      observed_machine_recommendation: observed.observed_machine_recommendation,
+      status,
+    };
+  });
+  const heldMembers = observations.filter((item) => item.status === 'held').map((item) => item.snapshot_id);
+  const violatedMembers = observations.filter((item) => item.status === 'violated').map((item) => item.snapshot_id);
+  return {
+    observations,
+    held: { numerator: heldMembers.length, denominator: observations.length, members: heldMembers },
+    violated: { numerator: violatedMembers.length, denominator: observations.length, members: violatedMembers },
+  };
+}
+
+/** Reject caller-supplied expected fields, statuses, summaries, or domains that contradict the contract. */
+export function reconcileSnapshotClassification(contractValue, supplied) {
+  requireObject(supplied, 'snapshot classification');
+  validateKeys(supplied, new Set(['observations', 'held', 'violated']), 'snapshot classification');
+  validateRequiredKeys(supplied, ['observations', 'held', 'violated'], 'snapshot classification');
+  if (!Array.isArray(supplied.observations)) fail('snapshot classification observations must be an array');
+  const observedValues = supplied.observations.map((observation, index) => {
+    const label = `snapshot observation ${index}`;
+    requireObject(observation, label);
+    validateKeys(observation, SNAPSHOT_OBSERVATION_KEYS, label);
+    validateRequiredKeys(observation, [...SNAPSHOT_OBSERVATION_KEYS], label);
+    return Object.fromEntries([...SNAPSHOT_OBSERVED_KEYS].map((key) => [key, observation[key]]));
+  });
+  const derived = deriveSnapshotClassification(contractValue, observedValues);
+  if (canonicalJson(supplied) !== canonicalJson(derived)) {
+    fail('snapshot classification contradicts the normative derivation');
+  }
+  return derived;
 }
 
 /** Read, parse, and validate a JSON contract at a path relative to the repository root. */

@@ -11,7 +11,7 @@ contract_version: 1.1.0
 
 ## Executive Summary
 
-GateProof checks whether the production role scorer honors the versioned hard-gate contract for a finite, synthetic, recorded domain. It treats liveness and visa timeline as gates, exercises the scorer through black-box relations, separately checks below/at/above recommendation boundaries against the unsettled implementation snapshot, challenges the verifier with isolated faulty adapters, and records one machine JSON view plus one human Markdown view. It does not establish that supplied factors are true, endorse snapshot thresholds as correct policy, interpret immigration law, or make the human adequacy decision.
+GateProof checks whether the production role scorer honors the versioned hard-gate contract for a finite, synthetic, recorded domain. It treats liveness and visa timeline as gates, exercises the scorer through black-box relations, and separately checks an exact seven-member below/at/above recommendation domain against the unsettled implementation snapshot. Expected composites, recommendations, and held/violated statuses are independently derived from the contract snapshot rather than accepted from the scorer, worker, case input, or evidence envelope. GateProof also challenges the verifier with isolated faulty adapters and records one machine JSON view plus one human Markdown view. It does not establish that supplied factors are true, endorse snapshot thresholds as correct policy, interpret immigration law, or make the human adequacy decision.
 
 ## Required Reads
 
@@ -39,7 +39,7 @@ Use only the stored contract and fictional fixtures. Do not read `data/ats/`, `p
 
 | Path | Responsibility |
 |---|---|
-| `recipes/contracts/role-scorer-gates.v1.json` | Human-reviewed policy contract, evidence levels, gate domains, implementation snapshot, and linked artifacts. |
+| `recipes/contracts/role-scorer-gates.v1.json` | Human-reviewed policy contract, evidence levels, gate domains, implementation snapshot, and linked artifacts; `scripts/gateproof/contract.mjs` independently derives the exact snapshot-classification registry and expected results. |
 | `scripts/score/role-scorer-core.mjs` | Production scorer under test; not the policy oracle. |
 | `scripts/gateproof/cases.mjs` | Deterministic fictional relation domain plus a separate implementation-snapshot classification domain. |
 | `scripts/gateproof/invariants.mjs` | Independent black-box evaluators G1–G10. |
@@ -68,7 +68,7 @@ The audit command may create exactly this pair without overwriting an existing p
 - Machine record: `logs/gateproof-<run-id>.json`
 - Human view: `reports/generated/gateproof-<run-id>.md`
 
-Both files must agree on run ID, command mode, timestamps, contract and source fingerprints, generated case definition, recorded relation members, separate snapshot-classification observations and summaries, validation members, mutation members and outcomes, stop condition, exit code, untested areas, and absence of machine-created human attestation. The strongest permitted clean conclusion is: “No declared contract violation was observed over this recorded run domain.”
+Both files must agree on run ID, command mode, timestamps, contract and source fingerprints, generated case definition, recorded relation members, separate snapshot-classification observations and summaries, validation members, mutation members and outcomes, stop condition, exit code, untested areas, and absence of machine-created human attestation. Construction, rendering, pair verification, and worker-parent reconciliation each require the complete normative seven-member snapshot domain and rederive its expectations and statuses. The strongest permitted clean conclusion is: “No declared contract violation was observed over this recorded run domain.”
 
 Publication stages and prevalidates both views, uses no-overwrite final paths, and rolls back caught copy failures. The final JSON and Markdown paths are in different directories, however, so an abrupt process, operating-system, or power death between the two final path creations can leave one final file. Treat that as a harness failure requiring human recovery; never delete or overwrite the surviving artifact to manufacture a pair.
 
