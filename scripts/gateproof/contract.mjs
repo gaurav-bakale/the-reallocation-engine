@@ -29,6 +29,26 @@ const GATE_KEYS = new Set(['path', 'min', 'max']);
 const RULE_KEYS = new Set(['id', 'evidence_level', 'relation']);
 const LINKED_ARTIFACT_KEYS = new Set(['recipe', 'card']);
 const WEIGHT_KEYS = new Set(['sponsorship', 'fit', 'role_quality']);
+const LINKED_FRONTMATTER_KEYS = Object.freeze([
+  'status',
+  'todos_open',
+  'last_gate',
+  'attestation',
+  'recipe_version',
+  'contract_version',
+]);
+const LINKED_FRONTMATTER_KEY_SET = new Set(LINKED_FRONTMATTER_KEYS);
+const RECIPE_LIFECYCLE_STATUSES = new Set([
+  'DRAFT',
+  'SPECIFIED',
+  'RUNNABLE-SAMPLE',
+  'RUNNABLE-LIVE',
+  'VERIFIED',
+]);
+const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+const YAML_RESERVED_PLAIN_SCALARS = new Set([
+  'null', '~', 'true', 'false', 'yes', 'no', 'on', 'off',
+]);
 const REQUIRED_TOP_LEVEL_KEYS = [...TOP_LEVEL_KEYS];
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const APPROVED_ALLOWED_SOURCES = Object.freeze(['record', 'model-judgment', 'your-input']);
@@ -204,8 +224,72 @@ export function sha256(value) {
   return createHash('sha256').update(source).digest('hex');
 }
 
-/** Parse one contract version from the strict leading flat-YAML frontmatter used by linked Markdown artifacts. */
-export function parseLinkedArtifactContractVersion(source, label = 'linked artifact') {
+function ensureSafeText(value, label, reason = 'UNSAFE_SCALAR') {
+  if (/\p{Cc}|\p{Cf}/u.test(value)) throw linkedArtifactFrontmatterError(label, reason);
+}
+
+function parseSafeStringScalar(rawValue, label, key) {
+  if (rawValue === 'null') return null;
+  let value;
+  if (rawValue.startsWith('"')) {
+    try {
+      value = JSON.parse(rawValue);
+    } catch {
+      throw linkedArtifactFrontmatterError(label, `MALFORMED_${key.toUpperCase()}`);
+    }
+    if (typeof value !== 'string') {
+      throw linkedArtifactFrontmatterError(label, `INVALID_${key.toUpperCase()}_TYPE`);
+    }
+  } else if (rawValue.startsWith("'")) {
+    if (!rawValue.endsWith("'") || rawValue.length < 2) {
+      throw linkedArtifactFrontmatterError(label, `MALFORMED_${key.toUpperCase()}`);
+    }
+    const interior = rawValue.slice(1, -1);
+    if (interior.replaceAll("''", '').includes("'")) {
+      throw linkedArtifactFrontmatterError(label, `MALFORMED_${key.toUpperCase()}`);
+    }
+    value = interior.replaceAll("''", "'");
+  } else {
+    const normalized = rawValue.toLowerCase();
+    if (YAML_RESERVED_PLAIN_SCALARS.has(normalized)
+      || !/[A-Za-z]/.test(rawValue)
+      || !/^[A-Za-z0-9][A-Za-z0-9._/@:+ -]*$/.test(rawValue)) {
+      throw linkedArtifactFrontmatterError(label, `UNSAFE_${key.toUpperCase()}`);
+    }
+    value = rawValue;
+  }
+  ensureSafeText(value, label);
+  if (value.trim() === '') throw linkedArtifactFrontmatterError(label, `BLANK_${key.toUpperCase()}`);
+  return value;
+}
+
+function parseLinkedFrontmatterValue(key, rawValue, label) {
+  if (rawValue === '') throw linkedArtifactFrontmatterError(label, `BLANK_${key.toUpperCase()}`);
+  if (key === 'status') {
+    if (!RECIPE_LIFECYCLE_STATUSES.has(rawValue)) {
+      throw linkedArtifactFrontmatterError(label, 'INVALID_STATUS');
+    }
+    return rawValue;
+  }
+  if (key === 'todos_open') {
+    if (!/^(?:0|[1-9]\d*)$/.test(rawValue)) {
+      throw linkedArtifactFrontmatterError(label, 'INVALID_TODOS_OPEN');
+    }
+    const value = Number(rawValue);
+    if (!Number.isSafeInteger(value)) throw linkedArtifactFrontmatterError(label, 'INVALID_TODOS_OPEN');
+    return value;
+  }
+  if (key === 'last_gate' || key === 'attestation') {
+    return parseSafeStringScalar(rawValue, label, key);
+  }
+  if (!SEMVER_PATTERN.test(rawValue)) {
+    throw linkedArtifactFrontmatterError(label, `INVALID_${key.toUpperCase()}`);
+  }
+  return rawValue;
+}
+
+/** Parse and validate the complete leading flat lifecycle frontmatter used by linked Markdown artifacts. */
+export function parseLinkedArtifactFrontmatter(source, label = 'linked artifact') {
   if (typeof source !== 'string') throw linkedArtifactFrontmatterError(label, 'SOURCE_NOT_TEXT');
   const normalized = source.replaceAll('\r\n', '\n');
   if (normalized.includes('\r')) throw linkedArtifactFrontmatterError(label, 'INVALID_LINE_ENDING');
@@ -215,31 +299,35 @@ export function parseLinkedArtifactContractVersion(source, label = 'linked artif
   if (closingIndex === -1) throw linkedArtifactFrontmatterError(label, 'MISSING_CLOSING_DELIMITER');
 
   const keys = new Set();
-  let contractVersion;
+  const frontmatter = {};
   for (const line of lines.slice(1, closingIndex)) {
-    if (line.trim() === '' || line.trimStart().startsWith('#')) continue;
+    ensureSafeText(line, label, 'CONTROL_OR_FORMAT_CHARACTER');
+    if (line === '') continue;
     if (/^[ \t]/.test(line)) throw linkedArtifactFrontmatterError(label, 'NON_FLAT_MAPPING');
-    const match = /^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]*(.*))?$/.exec(line);
+    if (line.startsWith('#')) continue;
+    const match = /^([a-z_]+): *(.*)$/.exec(line);
     if (!match) throw linkedArtifactFrontmatterError(label, 'MALFORMED_MAPPING_ENTRY');
-    const [, key, rawValue = ''] = match;
+    const [, key, rawValue] = match;
+    if (!LINKED_FRONTMATTER_KEY_SET.has(key)) {
+      throw linkedArtifactFrontmatterError(label, 'UNKNOWN_KEY');
+    }
     if (keys.has(key)) {
-      throw linkedArtifactFrontmatterError(
-        label,
-        key === 'contract_version' ? 'DUPLICATE_CONTRACT_VERSION' : 'DUPLICATE_KEY',
-      );
+      throw linkedArtifactFrontmatterError(label, 'DUPLICATE_KEY');
     }
     keys.add(key);
-    if (key !== 'contract_version') continue;
-    const value = rawValue.replace(/[ \t]+#.*$/, '').trim();
-    if (!/^[0-9A-Za-z][0-9A-Za-z.-]*$/.test(value)) {
-      throw linkedArtifactFrontmatterError(label, 'BLANK_OR_MALFORMED_CONTRACT_VERSION');
-    }
-    contractVersion = value;
+    frontmatter[key] = parseLinkedFrontmatterValue(key, rawValue.trimEnd(), label);
   }
-  if (contractVersion === undefined) {
-    throw linkedArtifactFrontmatterError(label, 'MISSING_CONTRACT_VERSION');
+  for (const key of LINKED_FRONTMATTER_KEYS) {
+    if (!keys.has(key)) throw linkedArtifactFrontmatterError(label, `MISSING_${key.toUpperCase()}`);
   }
-  return contractVersion;
+
+  const firstBodyLine = lines.slice(closingIndex + 1).find((line) => (
+    line.trim() !== '' && !line.trimStart().startsWith('#')
+  ));
+  if (/^(?:---|\.\.\.)(?: +#.*)?$/.test(firstBodyLine ?? '') || firstBodyLine?.startsWith('%')) {
+    throw linkedArtifactFrontmatterError(label, 'EXTRA_DOCUMENT_DELIMITER');
+  }
+  return frontmatter;
 }
 
 /** Compare text by raw UTF-8 bytes so canonical ordering never depends on process locale. */

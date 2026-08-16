@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BOUNDED_CONCLUSION, verifyEvidencePair } from './audit.mjs';
 import {
   canonicalJson,
-  parseLinkedArtifactContractVersion,
+  parseLinkedArtifactFrontmatter,
   validateContract,
 } from './contract.mjs';
 
@@ -265,7 +265,7 @@ async function loadRootRuntime(root, contractRuntime) {
 function artifactVersion(root, artifactPath, parser) {
   const absolute = path.resolve(root, artifactPath);
   try {
-    return parser(fs.readFileSync(absolute, 'utf8'), artifactPath);
+    return parser(fs.readFileSync(absolute, 'utf8'), artifactPath).contract_version;
   } catch {
     return null;
   }
@@ -275,7 +275,7 @@ function linkedVersions(
   root,
   contract,
   fixtureDomain,
-  parser = parseLinkedArtifactContractVersion,
+  parser = parseLinkedArtifactFrontmatter,
 ) {
   return {
     recipe: artifactVersion(root, contract.linked_artifacts.recipe, parser),
@@ -441,7 +441,7 @@ async function runGateProofInProcess(options = {}, internal = {}) {
       root,
       contract,
       cases.definition.fixture_domain,
-      contractApi.parseLinkedArtifactContractVersion,
+      contractApi.parseLinkedArtifactFrontmatter,
     );
     drift = invokeWithSourceCheck(root, sourceSets, () => (
       contractApi.checkDrift(contract, implementationDescriptor(runtime.core), links)

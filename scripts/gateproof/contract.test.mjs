@@ -9,7 +9,7 @@ import {
   checkDrift,
   fingerprintSourceSet,
   loadContract,
-  parseLinkedArtifactContractVersion,
+  parseLinkedArtifactFrontmatter,
   validateContract,
 } from './contract.mjs';
 
@@ -197,15 +197,17 @@ test('drift checker returns one mismatch when an implementation snapshot field i
 
 test('real recipe and card frontmatter match the contract and an in-memory mismatch is detected', () => {
   const storedContract = loadContract('recipes/contracts/role-scorer-gates.v1.json');
+  const recipeFrontmatter = parseLinkedArtifactFrontmatter(
+    fs.readFileSync(storedContract.linked_artifacts.recipe, 'utf8'),
+    storedContract.linked_artifacts.recipe,
+  );
+  const cardFrontmatter = parseLinkedArtifactFrontmatter(
+    fs.readFileSync(storedContract.linked_artifacts.card, 'utf8'),
+    storedContract.linked_artifacts.card,
+  );
   const linkedVersions = {
-    recipe: parseLinkedArtifactContractVersion(
-      fs.readFileSync(storedContract.linked_artifacts.recipe, 'utf8'),
-      storedContract.linked_artifacts.recipe,
-    ),
-    card: parseLinkedArtifactContractVersion(
-      fs.readFileSync(storedContract.linked_artifacts.card, 'utf8'),
-      storedContract.linked_artifacts.card,
-    ),
+    recipe: recipeFrontmatter.contract_version,
+    card: cardFrontmatter.contract_version,
     fixture_domain: storedContract.fixture_domain,
   };
   const implementation = {
@@ -230,27 +232,90 @@ test('real recipe and card frontmatter match the contract and an in-memory misma
   );
 });
 
-test('linked-artifact parser requires one nonblank contract version in strict leading frontmatter', () => {
+const VALID_LINKED_FRONTMATTER = `---
+status: DRAFT
+todos_open: 0
+last_gate: null
+attestation: null
+recipe_version: 0.1.0
+contract_version: 1.0.0
+---
+`;
+
+test('linked-artifact parser returns typed complete lifecycle frontmatter', () => {
+  assert.deepEqual(parseLinkedArtifactFrontmatter(VALID_LINKED_FRONTMATTER, 'valid'), {
+    status: 'DRAFT',
+    todos_open: 0,
+    last_gate: null,
+    attestation: null,
+    recipe_version: '0.1.0',
+    contract_version: '1.0.0',
+  });
+  for (const status of ['DRAFT', 'SPECIFIED', 'RUNNABLE-SAMPLE', 'RUNNABLE-LIVE', 'VERIFIED']) {
+    const source = VALID_LINKED_FRONTMATTER.replace('status: DRAFT', `status: ${status}`);
+    assert.equal(parseLinkedArtifactFrontmatter(source, status).status, status);
+  }
+  const documentedGate = VALID_LINKED_FRONTMATTER
+    .replace('last_gate: null', 'last_gate: "sample-run, 2026-06-14, logs/RUN_LOG.md#2026-06-14"')
+    .replace('attestation: null', 'attestation: logs/attestations/gateproof-example.md');
+  assert.deepEqual(
+    {
+      last_gate: parseLinkedArtifactFrontmatter(documentedGate, 'documented gate').last_gate,
+      attestation: parseLinkedArtifactFrontmatter(documentedGate, 'documented gate').attestation,
+    },
+    {
+      last_gate: 'sample-run, 2026-06-14, logs/RUN_LOG.md#2026-06-14',
+      attestation: 'logs/attestations/gateproof-example.md',
+    },
+  );
+});
+
+test('linked-artifact parser rejects malformed complete lifecycle frontmatter and unsafe YAML scalars', () => {
   const invalidSources = [
-    ['no opening frontmatter', 'status: DRAFT\ncontract_version: 1.0.0\n'],
-    ['no closing frontmatter', '---\nstatus: DRAFT\ncontract_version: 1.0.0\n'],
-    ['missing contract version', '---\nstatus: DRAFT\n---\n'],
-    ['blank contract version', '---\ncontract_version:   \n---\n'],
-    ['duplicate contract version', '---\ncontract_version: 1.0.0\ncontract_version: 9.0.0\n---\n'],
-    ['body-only contract version', '---\nstatus: DRAFT\n---\ncontract_version: 1.0.0\n'],
-    ['malformed frontmatter', '---\nstatus DRAFT\ncontract_version: 1.0.0\n---\n'],
+    ['no opening frontmatter', VALID_LINKED_FRONTMATTER.slice(4)],
+    ['no closing frontmatter', VALID_LINKED_FRONTMATTER.replace('\n---\n', '\n')],
+    ['missing required key', VALID_LINKED_FRONTMATTER.replace('contract_version: 1.0.0\n', '')],
+    ['blank required value', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', 'status:')],
+    ['unknown key', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', 'surprise: value\nstatus: DRAFT')],
+    ['duplicate key', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', 'status: DRAFT\nstatus: SPECIFIED')],
+    ['indented key', VALID_LINKED_FRONTMATTER.replace('last_gate: null', ' last_gate: null')],
+    ['indented comment', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', ' # comment\nstatus: DRAFT')],
+    ['nested mapping', VALID_LINKED_FRONTMATTER.replace('last_gate: null', 'last_gate:\n  child: value')],
+    ['malformed mapping', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', 'status DRAFT')],
+    ['unclosed quote', VALID_LINKED_FRONTMATTER.replace('last_gate: null', 'last_gate: "sample-run')],
+    ['malformed quote', VALID_LINKED_FRONTMATTER.replace('last_gate: null', 'last_gate: "bad\\q"')],
+    ['exact status bracket', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', 'status: [')],
+    ['flow sequence', VALID_LINKED_FRONTMATTER.replace('last_gate: null', 'last_gate: [sample]')],
+    ['flow mapping', VALID_LINKED_FRONTMATTER.replace('last_gate: null', 'last_gate: {sample: run}')],
+    ['flow comma', VALID_LINKED_FRONTMATTER.replace('attestation: null', 'attestation: first, second')],
+    ['literal block scalar', VALID_LINKED_FRONTMATTER.replace('last_gate: null', 'last_gate: |')],
+    ['folded block scalar', VALID_LINKED_FRONTMATTER.replace('last_gate: null', 'last_gate: >')],
+    ['tag', VALID_LINKED_FRONTMATTER.replace('last_gate: null', 'last_gate: !thing value')],
+    ['anchor', VALID_LINKED_FRONTMATTER.replace('last_gate: null', 'last_gate: &gate value')],
+    ['alias', VALID_LINKED_FRONTMATTER.replace('last_gate: null', 'last_gate: *gate')],
+    ['directive', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', '%YAML 1.2\nstatus: DRAFT')],
+    ['control character', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', 'status: DRAFT\u0007')],
+    ['format character', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', 'status: DRAFT\u200B')],
+    ['format character in comment', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', '# unsafe\u200B\nstatus: DRAFT')],
+    ['extra document delimiter', VALID_LINKED_FRONTMATTER.replace('\n---\n', '\n---\n---\n')],
+    ['commented extra delimiter', VALID_LINKED_FRONTMATTER.replace('\n---\n', '\n---\n--- # next document\n')],
+    ['comment-hidden extra delimiter', VALID_LINKED_FRONTMATTER.replace('\n---\n', '\n---\n# body comment\n---\n')],
+    ['document end marker', VALID_LINKED_FRONTMATTER.replace('\n---\n', '\n---\n...\n')],
+    ['invalid status', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', 'status: READY')],
+    ['negative todos', VALID_LINKED_FRONTMATTER.replace('todos_open: 0', 'todos_open: -1')],
+    ['fractional todos', VALID_LINKED_FRONTMATTER.replace('todos_open: 0', 'todos_open: 1.5')],
+    ['boolean gate', VALID_LINKED_FRONTMATTER.replace('last_gate: null', 'last_gate: true')],
+    ['numeric gate', VALID_LINKED_FRONTMATTER.replace('last_gate: null', 'last_gate: 123')],
+    ['invalid recipe semver', VALID_LINKED_FRONTMATTER.replace('recipe_version: 0.1.0', 'recipe_version: 01.1.0')],
+    ['invalid contract semver', VALID_LINKED_FRONTMATTER.replace('contract_version: 1.0.0', 'contract_version: latest')],
   ];
   for (const [label, source] of invalidSources) {
     assert.throws(
-      () => parseLinkedArtifactContractVersion(source, label),
+      () => parseLinkedArtifactFrontmatter(source, label),
       (error) => error?.code === 'INVALID_LINKED_ARTIFACT_FRONTMATTER',
       label,
     );
   }
-  assert.equal(
-    parseLinkedArtifactContractVersion('---\nstatus: DRAFT\ncontract_version: 9.0.0\n---\n', 'mismatch'),
-    '9.0.0',
-  );
 });
 
 test('loadContract resolves repository-relative paths from a nested directory', () => {

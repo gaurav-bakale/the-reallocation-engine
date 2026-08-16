@@ -582,8 +582,11 @@ test('an injected declared mutation survivor exits 4', async () => {
 test('a linked recipe version mismatch exits 5 before evaluation', async () => {
   const root = makeRepositoryCopy();
   try {
-    fs.writeFileSync(path.join(root, 'recipes/gateproof.md'), '---\ncontract_version: 9.0.0\n---\n');
-    fs.writeFileSync(path.join(root, 'recipes/gateproof.card.md'), '---\ncontract_version: 1.0.0\n---\n');
+    const recipePath = path.join(root, 'recipes/gateproof.md');
+    fs.writeFileSync(
+      recipePath,
+      fs.readFileSync(recipePath, 'utf8').replace('contract_version: 1.0.0', 'contract_version: 9.0.0'),
+    );
     const result = await runGateProof({ mode: 'check', root, now: FIXED_NOW });
     assert.equal(result.exitCode, 5);
     assert.equal(result.stopCondition, 'CONTRACT_DRIFT');
@@ -595,32 +598,134 @@ test('a linked recipe version mismatch exits 5 before evaluation', async () => {
   }
 });
 
+function rewriteLinkedArtifact(artifactPath, transform) {
+  fs.writeFileSync(artifactPath, transform(fs.readFileSync(artifactPath, 'utf8')));
+}
+
 const INVALID_LINKED_ARTIFACTS = [
   ['missing recipe', 'recipes/gateproof.md', (artifactPath) => fs.unlinkSync(artifactPath)],
   ['missing card', 'recipes/gateproof.card.md', (artifactPath) => fs.unlinkSync(artifactPath)],
   ['no opening frontmatter', 'recipes/gateproof.md', (artifactPath) => {
-    fs.writeFileSync(artifactPath, 'status: DRAFT\ncontract_version: 1.0.0\n');
+    rewriteLinkedArtifact(artifactPath, (source) => source.slice(4));
   }],
   ['no closing frontmatter', 'recipes/gateproof.md', (artifactPath) => {
-    fs.writeFileSync(artifactPath, '---\nstatus: DRAFT\ncontract_version: 1.0.0\n');
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n\n#'));
   }],
   ['missing contract version', 'recipes/gateproof.md', (artifactPath) => {
-    fs.writeFileSync(artifactPath, '---\nstatus: DRAFT\n---\n');
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('contract_version: 1.0.0\n', ''));
   }],
   ['blank contract version', 'recipes/gateproof.md', (artifactPath) => {
-    fs.writeFileSync(artifactPath, '---\nstatus: DRAFT\ncontract_version:   \n---\n');
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('contract_version: 1.0.0', 'contract_version:'));
   }],
   ['duplicate contract version', 'recipes/gateproof.md', (artifactPath) => {
-    fs.writeFileSync(artifactPath, '---\ncontract_version: 1.0.0\ncontract_version: 9.0.0\n---\n');
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace(
+      'contract_version: 1.0.0',
+      'contract_version: 1.0.0\ncontract_version: 9.0.0',
+    ));
   }],
   ['body-only contract version', 'recipes/gateproof.md', (artifactPath) => {
-    fs.writeFileSync(artifactPath, '---\nstatus: DRAFT\n---\n\ncontract_version: 1.0.0\n');
+    rewriteLinkedArtifact(artifactPath, (source) => source
+      .replace('contract_version: 1.0.0\n', '')
+      .replace('\n---\n\n#', '\n---\n\ncontract_version: 1.0.0\n\n#'));
   }],
   ['malformed frontmatter', 'recipes/gateproof.md', (artifactPath) => {
-    fs.writeFileSync(artifactPath, '---\nstatus DRAFT\ncontract_version: 1.0.0\n---\n');
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('status: DRAFT', 'status DRAFT'));
+  }],
+  ['unknown lifecycle key', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('status: DRAFT', 'surprise: value\nstatus: DRAFT'));
+  }],
+  ['duplicate lifecycle key', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('todos_open: 0', 'todos_open: 0\ntodos_open: 1'));
+  }],
+  ['indented lifecycle key', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('last_gate: null', ' last_gate: null'));
+  }],
+  ['indented frontmatter comment', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('status: DRAFT', ' # comment\nstatus: DRAFT'));
+  }],
+  ['nested lifecycle value', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('last_gate: null', 'last_gate:\n  child: value'));
+  }],
+  ['unclosed quoted scalar', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('last_gate: null', 'last_gate: "sample-run'));
+  }],
+  ['malformed quoted scalar', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('last_gate: null', 'last_gate: "bad\\q"'));
+  }],
+  ['exact status bracket', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('status: DRAFT', 'status: ['));
+  }],
+  ['flow sequence scalar', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('last_gate: null', 'last_gate: [sample]'));
+  }],
+  ['flow mapping scalar', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('last_gate: null', 'last_gate: {sample: run}'));
+  }],
+  ['flow comma scalar', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('attestation: null', 'attestation: first, second'));
+  }],
+  ['literal block scalar', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('last_gate: null', 'last_gate: |'));
+  }],
+  ['folded block scalar', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('last_gate: null', 'last_gate: >'));
+  }],
+  ['tagged scalar', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('last_gate: null', 'last_gate: !thing value'));
+  }],
+  ['anchored scalar', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('last_gate: null', 'last_gate: &gate value'));
+  }],
+  ['alias scalar', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('last_gate: null', 'last_gate: *gate'));
+  }],
+  ['YAML directive', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('status: DRAFT', '%YAML 1.2\nstatus: DRAFT'));
+  }],
+  ['control character', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('status: DRAFT', 'status: DRAFT\u0007'));
+  }],
+  ['format character', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('status: DRAFT', 'status: DRAFT\u200B'));
+  }],
+  ['format character in comment', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('status: DRAFT', '# unsafe\u200B\nstatus: DRAFT'));
+  }],
+  ['extra document delimiter', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n---\n\n#'));
+  }],
+  ['commented extra document delimiter', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n--- # next document\n\n#'));
+  }],
+  ['comment-hidden extra document delimiter', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n# comment\n---\n\n#'));
+  }],
+  ['document end marker', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n...\n\n#'));
+  }],
+  ['invalid lifecycle status', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('status: DRAFT', 'status: READY'));
+  }],
+  ['negative todos', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('todos_open: 0', 'todos_open: -1'));
+  }],
+  ['fractional todos', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('todos_open: 0', 'todos_open: 1.5'));
+  }],
+  ['boolean gate scalar', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('last_gate: null', 'last_gate: true'));
+  }],
+  ['numeric gate scalar', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('last_gate: null', 'last_gate: 123'));
+  }],
+  ['invalid recipe semver', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('recipe_version: 0.1.0', 'recipe_version: 01.1.0'));
+  }],
+  ['invalid contract semver', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('contract_version: 1.0.0', 'contract_version: latest'));
   }],
   ['version mismatch', 'recipes/gateproof.md', (artifactPath) => {
-    fs.writeFileSync(artifactPath, '---\nstatus: DRAFT\ncontract_version: 9.0.0\n---\n');
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('contract_version: 1.0.0', 'contract_version: 9.0.0'));
   }],
 ];
 
@@ -649,14 +754,16 @@ for (const [label, relativePath, mutate] of INVALID_LINKED_ARTIFACTS) {
       assert.deepEqual(fs.readdirSync(output.logsDir), []);
       assert.deepEqual(fs.readdirSync(output.reportsDir), []);
 
-      const processResult = spawnSync(
-        process.execPath,
-        [path.join(root, 'scripts/gateproof/cli.mjs'), '--audit'],
-        { cwd: root, encoding: 'utf8' },
-      );
-      assert.equal(processResult.status, 5, processResult.stderr);
-      assert.equal(processResult.stderr, '');
-      assert.equal(processResult.stdout, 'Stop condition: CONTRACT_DRIFT\n');
+      for (const mode of ['--check', '--audit']) {
+        const processResult = spawnSync(
+          process.execPath,
+          [path.join(root, 'scripts/gateproof/cli.mjs'), mode],
+          { cwd: root, encoding: 'utf8' },
+        );
+        assert.equal(processResult.status, 5, `${label} ${mode}: ${processResult.stderr}`);
+        assert.equal(processResult.stderr, '');
+        assert.equal(processResult.stdout, 'Stop condition: CONTRACT_DRIFT\n');
+      }
       assert.equal(fs.existsSync(path.join(root, 'logs')), false);
       assert.equal(fs.existsSync(path.join(root, 'reports/generated')), false);
     } finally {
