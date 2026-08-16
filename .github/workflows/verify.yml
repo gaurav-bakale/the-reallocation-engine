@@ -34,3 +34,6 @@ jobs:
       # canonical file exists. Fails (exit 1) on drift or a missing canonical file.
       - name: Manifest check — adapters in sync + canonical files present
         run: node scripts/manifest-check.mjs
+
+      - name: GateProof — hard-gate decision contract
+        run: npm run gateproof

@@ -17,7 +17,8 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const GIT_COMMIT_PATTERN = /^[a-f0-9]{40,64}$/;
 const MAX_EVIDENCE_TEXT_LENGTH = 4096;
 const CONTROL_OR_LINE_SEPARATOR_PATTERN = /[\p{Cc}\p{Zl}\p{Zp}]/u;
-const FORBIDDEN_ASSURANCE_PATTERN = /\b(?:universal(?:ly)?[\s_-]+(?:correct|safe|valid)|global(?:ly)?[\s_-]+(?:safe|safety)|legal(?:ly)?[\s_-]+(?:valid|validity)|fully[\s_-]+verified|adequately[\s_-]+tested|complete[\s_-]+assurance|(?:assured|proven|guaranteed|certified)[\s_-]+(?:correct|safe|valid))\b/i;
+const FORMAT_CONTROL_PATTERN = /\p{Cf}/u;
+const FORBIDDEN_ASSURANCE_PATTERN = /\b(?:universal(?:ly)?[\s_-]+(?:correct|safe|valid)|global(?:ly)?[\s_-]+(?:safe|safety)|legal(?:ly)?[\s_-]+(?:valid|validity)|fully[\s_-]+verified|adequately[\s_-]+tested|complete[\s_-]+assurance|(?:assured|proven|guaranteed|certified)[\s_-]+(?:correct|safe|valid)|based[\s_-]+on[\s_-]+true[\s_-]+upstream[\s_-]+evidence|(?:the[\s_-]+)?scorer[\s_-]+is[\s_-]+safe)\b/i;
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CLEAN_STOP_CONDITION = 'NO_DECLARED_VIOLATION_OBSERVED';
 const MANDATORY_UNTESTED_AREAS = Object.freeze([
@@ -40,13 +41,17 @@ function invalidEvidenceText(field, reason) {
 }
 
 function validateEvidenceText(value, field) {
+  const safelyNormalized = value.normalize('NFKC');
+  if (FORMAT_CONTROL_PATTERN.test(value)) {
+    throw invalidEvidenceText(field, 'FORMAT_CONTROL');
+  }
   if (CONTROL_OR_LINE_SEPARATOR_PATTERN.test(value)) {
     throw invalidEvidenceText(field, 'CONTROL_CHARACTER');
   }
   if ([...value].length > MAX_EVIDENCE_TEXT_LENGTH) {
     throw invalidEvidenceText(field, 'TEXT_TOO_LONG');
   }
-  if (FORBIDDEN_ASSURANCE_PATTERN.test(value)) {
+  if (FORBIDDEN_ASSURANCE_PATTERN.test(safelyNormalized)) {
     throw invalidEvidenceText(field, 'FORBIDDEN_ASSURANCE_CLAIM');
   }
   return value;

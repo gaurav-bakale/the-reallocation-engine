@@ -894,6 +894,61 @@ test('single-line forbidden assurance claims are rejected across free-form evide
   }
 });
 
+test('construction rejects upstream-truth, plain safety, and Unicode format-control bypass claims', () => {
+  const prohibited = [
+    ['based on true upstream evidence', 'Results are based on true upstream evidence.', 'FORBIDDEN_ASSURANCE_CLAIM'],
+    ['plain safety', 'The scorer is safe.', 'FORBIDDEN_ASSURANCE_CLAIM'],
+    ['zero-width space', 'The scorer is s\u200Bafe.', 'FORMAT_CONTROL'],
+    ['right-to-left override', 'The scorer is s\u202Eafe.', 'FORMAT_CONTROL'],
+  ];
+
+  for (const [label, warning, reason] of prohibited) {
+    assert.throws(
+      () => buildEvidence(fixedContext({ warnings: [warning] })),
+      (error) => isEvidenceTextError(error)
+        && error.reason === reason
+        && error.field === 'warning',
+      label,
+    );
+  }
+});
+
+test('renderer rejects upstream-truth, plain safety, and Unicode format-control tampering', () => {
+  for (const [label, warning] of [
+    ['based on true upstream evidence', 'Results are based on true upstream evidence.'],
+    ['plain safety', 'The scorer is safe.'],
+    ['zero-width space', 'The scorer is s\u200Bafe.'],
+    ['right-to-left override', 'The scorer is s\u202Eafe.'],
+  ]) {
+    const envelope = structuredClone(buildEvidence(fixedContext()));
+    envelope.warnings[0] = warning;
+    assert.throws(() => renderAssuranceCase(envelope), isHarnessError, label);
+  }
+});
+
+test('paired writer rejects upstream-truth, plain safety, and Unicode format-control tampering without files', () => {
+  for (const [label, warning] of [
+    ['based on true upstream evidence', 'Results are based on true upstream evidence.'],
+    ['plain safety', 'The scorer is safe.'],
+    ['zero-width space', 'The scorer is s\u200Bafe.'],
+    ['right-to-left override', 'The scorer is s\u202Eafe.'],
+  ]) {
+    const { root, logsDir, reportsDir } = makeTempDirs();
+    try {
+      const envelope = structuredClone(buildEvidence(fixedContext()));
+      envelope.warnings[0] = warning;
+      assert.throws(
+        () => writeEvidencePair(envelope, { logsDir, reportsDir }),
+        isHarnessError,
+        label,
+      );
+      assertOutputDirsEmpty(logsDir, reportsDir);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
 test('free-form evidence text has a stable maximum length instead of an unbounded payload', () => {
   assert.throws(
     () => buildEvidence(fixedContext({ warnings: ['x'.repeat(4097)] })),

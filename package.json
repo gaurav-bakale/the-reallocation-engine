@@ -4,7 +4,10 @@
   "type": "module",
   "description": "The Reallocation Engine",
   "scripts": {
-    "verify": "node scripts/conformance.mjs && node scripts/manifest-check.mjs",
+    "verify": "node scripts/conformance.mjs && node scripts/manifest-check.mjs && npm run gateproof",
+    "test:gateproof": "node --test scripts/score/role-scorer.test.mjs scripts/gateproof/*.test.mjs",
+    "gateproof": "node scripts/gateproof/cli.mjs --check",
+    "gateproof:audit": "node scripts/gateproof/cli.mjs --audit",
     "manifest-check": "node scripts/manifest-check.mjs",
     "eval:score": "node scripts/eval/score-run.mjs",
     "eval:report": "node scripts/eval/report.mjs",
