@@ -49,6 +49,7 @@ const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]
 const YAML_RESERVED_PLAIN_SCALARS = new Set([
   'null', '~', 'true', 'false', 'yes', 'no', 'on', 'off',
 ]);
+const YAML_DOCUMENT_SEPARATOR_PATTERN = /^(?:---|\.\.\.)(?:$|[ \t]+(?:#.*)?$)/;
 const REQUIRED_TOP_LEVEL_KEYS = [...TOP_LEVEL_KEYS];
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const APPROVED_ALLOWED_SOURCES = Object.freeze(['record', 'model-judgment', 'your-input']);
@@ -225,7 +226,14 @@ export function sha256(value) {
 }
 
 function ensureSafeText(value, label, reason = 'UNSAFE_SCALAR') {
-  if (/\p{Cc}|\p{Cf}/u.test(value)) throw linkedArtifactFrontmatterError(label, reason);
+  if (/\p{Cc}|\p{Cf}|\p{Zl}|\p{Zp}/u.test(value)) {
+    throw linkedArtifactFrontmatterError(label, reason);
+  }
+}
+
+function ensureSafeSourceText(value, label) {
+  const withoutPermittedStructure = value.replaceAll('\n', '').replaceAll('\t', '');
+  ensureSafeText(withoutPermittedStructure, label, 'CONTROL_OR_SEPARATOR_CHARACTER');
 }
 
 function parseSafeStringScalar(rawValue, label, key) {
@@ -292,7 +300,7 @@ function parseLinkedFrontmatterValue(key, rawValue, label) {
 export function parseLinkedArtifactFrontmatter(source, label = 'linked artifact') {
   if (typeof source !== 'string') throw linkedArtifactFrontmatterError(label, 'SOURCE_NOT_TEXT');
   const normalized = source.replaceAll('\r\n', '\n');
-  if (normalized.includes('\r')) throw linkedArtifactFrontmatterError(label, 'INVALID_LINE_ENDING');
+  ensureSafeSourceText(normalized, label);
   const lines = normalized.split('\n');
   if (lines[0] !== '---') throw linkedArtifactFrontmatterError(label, 'MISSING_OPENING_DELIMITER');
   const closingIndex = lines.indexOf('---', 1);
@@ -321,10 +329,14 @@ export function parseLinkedArtifactFrontmatter(source, label = 'linked artifact'
     if (!keys.has(key)) throw linkedArtifactFrontmatterError(label, `MISSING_${key.toUpperCase()}`);
   }
 
-  const firstBodyLine = lines.slice(closingIndex + 1).find((line) => (
+  const bodyLines = lines.slice(closingIndex + 1);
+  if (bodyLines.some((line) => YAML_DOCUMENT_SEPARATOR_PATTERN.test(line))) {
+    throw linkedArtifactFrontmatterError(label, 'EXTRA_DOCUMENT_DELIMITER');
+  }
+  const firstBodyLine = bodyLines.find((line) => (
     line.trim() !== '' && !line.trimStart().startsWith('#')
   ));
-  if (/^(?:---|\.\.\.)(?: +#.*)?$/.test(firstBodyLine ?? '') || firstBodyLine?.startsWith('%')) {
+  if (firstBodyLine?.startsWith('%')) {
     throw linkedArtifactFrontmatterError(label, 'EXTRA_DOCUMENT_DELIMITER');
   }
   return frontmatter;

@@ -270,6 +270,15 @@ test('linked-artifact parser returns typed complete lifecycle frontmatter', () =
   );
 });
 
+test('linked-artifact parser preserves body text that is not a YAML document separator', () => {
+  for (const bodyLine of ['----', '--- body text', '---#not-a-comment', ' ---', '....', '... body text', '...\tbody']) {
+    assert.equal(
+      parseLinkedArtifactFrontmatter(`${VALID_LINKED_FRONTMATTER}${bodyLine}\n`, bodyLine).contract_version,
+      '1.0.0',
+    );
+  }
+});
+
 test('linked-artifact parser rejects malformed complete lifecycle frontmatter and unsafe YAML scalars', () => {
   const invalidSources = [
     ['no opening frontmatter', VALID_LINKED_FRONTMATTER.slice(4)],
@@ -297,9 +306,21 @@ test('linked-artifact parser rejects malformed complete lifecycle frontmatter an
     ['control character', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', 'status: DRAFT\u0007')],
     ['format character', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', 'status: DRAFT\u200B')],
     ['format character in comment', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', '# unsafe\u200B\nstatus: DRAFT')],
+    ['line separator hidden unknown key', VALID_LINKED_FRONTMATTER.replace(
+      'status: DRAFT',
+      '# comment\u2028surprise: value\nstatus: DRAFT',
+    )],
+    ['paragraph separator hidden unknown key', VALID_LINKED_FRONTMATTER.replace(
+      'status: DRAFT',
+      '# comment\u2029surprise: value\nstatus: DRAFT',
+    )],
     ['extra document delimiter', VALID_LINKED_FRONTMATTER.replace('\n---\n', '\n---\n---\n')],
     ['commented extra delimiter', VALID_LINKED_FRONTMATTER.replace('\n---\n', '\n---\n--- # next document\n')],
+    ['tab-commented start delimiter', VALID_LINKED_FRONTMATTER.replace('\n---\n', '\n---\n---\t# next document\n')],
+    ['tab-commented end delimiter', VALID_LINKED_FRONTMATTER.replace('\n---\n', '\n---\n...\t#\n')],
     ['comment-hidden extra delimiter', VALID_LINKED_FRONTMATTER.replace('\n---\n', '\n---\n# body comment\n---\n')],
+    ['line separator hidden delimiter', VALID_LINKED_FRONTMATTER.replace('\n---\n', '\n---\n\u2028---\n')],
+    ['paragraph separator hidden delimiter', VALID_LINKED_FRONTMATTER.replace('\n---\n', '\n---\n\u2029...\n')],
     ['document end marker', VALID_LINKED_FRONTMATTER.replace('\n---\n', '\n---\n...\n')],
     ['invalid status', VALID_LINKED_FRONTMATTER.replace('status: DRAFT', 'status: READY')],
     ['negative todos', VALID_LINKED_FRONTMATTER.replace('todos_open: 0', 'todos_open: -1')],

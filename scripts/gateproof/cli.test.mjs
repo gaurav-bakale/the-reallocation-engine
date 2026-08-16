@@ -691,14 +691,38 @@ const INVALID_LINKED_ARTIFACTS = [
   ['format character in comment', 'recipes/gateproof.card.md', (artifactPath) => {
     rewriteLinkedArtifact(artifactPath, (source) => source.replace('status: DRAFT', '# unsafe\u200B\nstatus: DRAFT'));
   }],
+  ['line separator hidden unknown key', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace(
+      'status: DRAFT',
+      '# comment\u2028surprise: value\nstatus: DRAFT',
+    ));
+  }],
+  ['paragraph separator hidden unknown key', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace(
+      'status: DRAFT',
+      '# comment\u2029surprise: value\nstatus: DRAFT',
+    ));
+  }],
   ['extra document delimiter', 'recipes/gateproof.card.md', (artifactPath) => {
     rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n---\n\n#'));
   }],
   ['commented extra document delimiter', 'recipes/gateproof.md', (artifactPath) => {
     rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n--- # next document\n\n#'));
   }],
+  ['tab-commented start delimiter', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n---\t# next document\n\n#'));
+  }],
+  ['tab-commented end delimiter', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n...\t#\n\n#'));
+  }],
   ['comment-hidden extra document delimiter', 'recipes/gateproof.md', (artifactPath) => {
     rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n# comment\n---\n\n#'));
+  }],
+  ['line separator hidden delimiter', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n\u2028---\n\n#'));
+  }],
+  ['paragraph separator hidden delimiter', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n\u2029...\n\n#'));
   }],
   ['document end marker', 'recipes/gateproof.md', (artifactPath) => {
     rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n...\n\n#'));
