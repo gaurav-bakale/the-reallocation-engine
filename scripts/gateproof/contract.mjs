@@ -1,0 +1,256 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const EVIDENCE_LEVELS = new Set(['book-backed', 'verified-data', 'implementation-snapshot']);
+const PROVENANCE_LABELS = new Set(['record', 'model-judgment', 'your-input']);
+const TOP_LEVEL_KEYS = new Set([
+  'contract_id',
+  'contract_version',
+  'fixture_domain',
+  'allowed_sources',
+  'recommendation_order',
+  'required_gates',
+  'rules',
+  'implementation_snapshot',
+  'linked_artifacts',
+]);
+const SNAPSHOT_KEYS = new Set([
+  'contract_version',
+  'weights',
+  'apply_threshold',
+  'consider_floor',
+  'gate_zero',
+  'unsettled',
+]);
+const GATE_KEYS = new Set(['path', 'min', 'max']);
+const RULE_KEYS = new Set(['id', 'evidence_level', 'relation']);
+const LINKED_ARTIFACT_KEYS = new Set(['recipe', 'card']);
+const WEIGHT_KEYS = new Set(['sponsorship', 'fit', 'role_quality']);
+const REQUIRED_TOP_LEVEL_KEYS = [...TOP_LEVEL_KEYS];
+
+function fail(message) {
+  throw new TypeError(message);
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function requireObject(value, label) {
+  if (!isPlainObject(value)) fail(`${label} must be an object`);
+}
+
+function requireString(value, label) {
+  if (typeof value !== 'string' || value.trim() === '') fail(`${label} must be a nonblank string`);
+}
+
+function requireFiniteNumber(value, label) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) fail(`${label} must be a finite number`);
+}
+
+function validateKeys(value, allowed, label) {
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) fail(`${label}: unknown key: ${key}`);
+  }
+}
+
+function validateRequiredKeys(value, keys, label) {
+  for (const key of keys) {
+    if (!(key in value)) fail(`${label}: missing required key: ${key}`);
+  }
+}
+
+function uniqueStrings(values, label) {
+  if (!Array.isArray(values) || values.length === 0) fail(`${label} must be a non-empty array`);
+  const seen = new Set();
+  for (const value of values) {
+    requireString(value, `${label} entry`);
+    if (seen.has(value)) fail(`${label} must not contain duplicates: ${value}`);
+    seen.add(value);
+  }
+}
+
+function validateRequiredGates(value) {
+  requireObject(value, 'required_gates');
+  validateKeys(value, new Set(['liveness', 'timeline']), 'required_gates');
+  validateRequiredKeys(value, ['liveness', 'timeline'], 'required_gates');
+  for (const name of ['liveness', 'timeline']) {
+    const gate = value[name];
+    const label = `required_gates.${name}`;
+    requireObject(gate, label);
+    validateKeys(gate, GATE_KEYS, label);
+    validateRequiredKeys(gate, ['path', 'min', 'max'], label);
+    requireString(gate.path, `${label}.path`);
+    requireFiniteNumber(gate.min, `${label}.min`);
+    requireFiniteNumber(gate.max, `${label}.max`);
+    if (gate.min > gate.max) fail(`${label}: min must be <= max`);
+  }
+}
+
+function validateRecommendationOrder(value) {
+  requireObject(value, 'recommendation_order');
+  const expected = ['Skip', 'Consider', 'Apply'];
+  validateKeys(value, new Set(expected), 'recommendation_order');
+  validateRequiredKeys(value, expected, 'recommendation_order');
+  for (const name of expected) {
+    if (!Number.isInteger(value[name])) fail(`recommendation_order.${name} must be an integer`);
+  }
+  if (!(value.Skip < value.Consider && value.Consider < value.Apply)) {
+    fail('recommendation_order must order Skip < Consider < Apply');
+  }
+}
+
+function validateRules(value) {
+  if (!Array.isArray(value)) fail('rules must be an array');
+  if (value.length === 0) fail('rules must not be empty');
+  const identifiers = new Set();
+  value.forEach((rule, index) => {
+    const label = `rules[${index}]`;
+    requireObject(rule, label);
+    validateKeys(rule, RULE_KEYS, label);
+    validateRequiredKeys(rule, ['id', 'evidence_level', 'relation'], label);
+    requireString(rule.id, `${label}.id`);
+    requireString(rule.relation, `${label}.relation`);
+    if (identifiers.has(rule.id)) fail(`duplicate rule id: ${rule.id}`);
+    identifiers.add(rule.id);
+    if (!EVIDENCE_LEVELS.has(rule.evidence_level)) {
+      fail(`${label}.evidence_level: unknown evidence level: ${rule.evidence_level}`);
+    }
+  });
+}
+
+function validateSnapshot(value) {
+  requireObject(value, 'implementation_snapshot');
+  validateKeys(value, SNAPSHOT_KEYS, 'implementation_snapshot');
+  validateRequiredKeys(value, [...SNAPSHOT_KEYS], 'implementation_snapshot');
+  requireString(value.contract_version, 'implementation_snapshot.contract_version');
+  requireObject(value.weights, 'implementation_snapshot.weights');
+  validateKeys(value.weights, WEIGHT_KEYS, 'implementation_snapshot.weights');
+  validateRequiredKeys(value.weights, [...WEIGHT_KEYS], 'implementation_snapshot.weights');
+  for (const key of WEIGHT_KEYS) requireFiniteNumber(value.weights[key], `implementation_snapshot.weights.${key}`);
+  for (const key of ['apply_threshold', 'consider_floor', 'gate_zero']) {
+    requireFiniteNumber(value[key], `implementation_snapshot.${key}`);
+  }
+  uniqueStrings(value.unsettled, 'implementation_snapshot.unsettled');
+}
+
+function validateLinkedArtifacts(value) {
+  requireObject(value, 'linked_artifacts');
+  validateKeys(value, LINKED_ARTIFACT_KEYS, 'linked_artifacts');
+  validateRequiredKeys(value, [...LINKED_ARTIFACT_KEYS], 'linked_artifacts');
+  requireString(value.recipe, 'linked_artifacts.recipe');
+  requireString(value.card, 'linked_artifacts.card');
+}
+
+/** Return a stable JSON encoding for JSON-compatible values. */
+export function canonicalJson(value) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) fail('canonical JSON does not support non-finite numbers');
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (isPlainObject(value)) {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+  }
+  fail(`canonical JSON does not support ${typeof value}`);
+}
+
+export function sha256(value) {
+  const source = typeof value === 'string' ? value : canonicalJson(value);
+  return createHash('sha256').update(source).digest('hex');
+}
+
+/** Validate and return a normative GateProof contract without adding defaults. */
+export function validateContract(value) {
+  requireObject(value, 'contract');
+  validateKeys(value, TOP_LEVEL_KEYS, 'contract');
+  validateRequiredKeys(value, REQUIRED_TOP_LEVEL_KEYS, 'contract');
+  requireString(value.contract_id, 'contract_id');
+  requireString(value.contract_version, 'contract_version');
+  requireString(value.fixture_domain, 'fixture_domain');
+  uniqueStrings(value.allowed_sources, 'allowed_sources');
+  for (const source of value.allowed_sources) {
+    if (!PROVENANCE_LABELS.has(source)) fail(`allowed_sources: unknown source label: ${source}`);
+  }
+  validateRecommendationOrder(value.recommendation_order);
+  validateRequiredGates(value.required_gates);
+  validateRules(value.rules);
+  validateSnapshot(value.implementation_snapshot);
+  if (value.implementation_snapshot.contract_version !== value.contract_version) {
+    fail('implementation_snapshot.contract_version must equal contract_version');
+  }
+  validateLinkedArtifacts(value.linked_artifacts);
+  return value;
+}
+
+/** Read, parse, and validate a JSON contract at a path relative to the repository root. */
+export function loadContract(filePath) {
+  requireString(filePath, 'filePath');
+  const resolved = path.resolve(process.cwd(), filePath);
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+  } catch (error) {
+    throw new Error(`unable to load contract ${filePath}: ${error.message}`, { cause: error });
+  }
+  return validateContract(parsed);
+}
+
+/** Fingerprint a declared, sorted source set without reading undeclared files. */
+export function fingerprintSourceSet(root, paths) {
+  requireString(root, 'root');
+  if (!Array.isArray(paths) || paths.length === 0) fail('paths must be a non-empty array');
+  const rootPath = path.resolve(root);
+  const files = [...new Set(paths)].map((entry) => {
+    requireString(entry, 'source path');
+    if (path.isAbsolute(entry)) fail(`source path must be relative: ${entry}`);
+    const normalized = path.posix.normalize(entry.replaceAll(path.sep, '/'));
+    if (normalized === '..' || normalized.startsWith('../')) fail(`source path escapes root: ${entry}`);
+    const absolute = path.resolve(rootPath, normalized);
+    if (path.relative(rootPath, absolute).startsWith('..')) fail(`source path escapes root: ${entry}`);
+    if (!fs.statSync(absolute).isFile()) fail(`source path is not a file: ${entry}`);
+    return { path: normalized, sha256: sha256(fs.readFileSync(absolute, 'utf8')) };
+  }).sort((left, right) => left.path.localeCompare(right.path));
+  if (files.length !== paths.length) fail('paths must not contain duplicates');
+  return { files, fingerprint: sha256(files) };
+}
+
+function compare(expected, observed, pathLabel, mismatches) {
+  if (Array.isArray(expected) || Array.isArray(observed)) {
+    if (canonicalJson(expected) !== canonicalJson(observed)) mismatches.push({ path: pathLabel, expected, observed });
+    return;
+  }
+  if (isPlainObject(expected) && isPlainObject(observed)) {
+    const keys = new Set([...Object.keys(expected), ...Object.keys(observed)]);
+    for (const key of [...keys].sort()) compare(expected[key], observed[key], `${pathLabel}.${key}`, mismatches);
+    return;
+  }
+  if (!Object.is(expected, observed)) mismatches.push({ path: pathLabel, expected, observed });
+}
+
+/** Compare declared implementation, recipe, card, and fixture-domain versions to a contract. */
+export function checkDrift(contract, implementation, linkedVersions) {
+  validateContract(contract);
+  requireObject(implementation, 'implementation');
+  requireObject(linkedVersions, 'linkedVersions');
+  const mismatches = [];
+  if (implementation.contract_version !== contract.contract_version) {
+    mismatches.push({ path: 'implementation.contract_version', expected: contract.contract_version, observed: implementation.contract_version });
+  }
+  compare(contract.implementation_snapshot, implementation.implementation_snapshot, 'implementation_snapshot', mismatches);
+  for (const name of ['recipe', 'card']) {
+    if (linkedVersions[name] !== contract.contract_version) {
+      mismatches.push({
+        path: `linked_artifacts.${name}.contract_version`,
+        expected: contract.contract_version,
+        observed: linkedVersions[name],
+      });
+    }
+  }
+  if (linkedVersions.fixture_domain !== contract.fixture_domain) {
+    mismatches.push({ path: 'fixture_domain', expected: contract.fixture_domain, observed: linkedVersions.fixture_domain });
+  }
+  return { ok: mismatches.length === 0, mismatches };
+}

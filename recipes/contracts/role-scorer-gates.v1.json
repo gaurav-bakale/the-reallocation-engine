@@ -1,0 +1,99 @@
+{
+  "contract_id": "role-scorer-hard-gates",
+  "contract_version": "1.0.0",
+  "fixture_domain": "gateproof-v1",
+  "allowed_sources": [
+    "record",
+    "model-judgment",
+    "your-input"
+  ],
+  "recommendation_order": {
+    "Skip": 0,
+    "Consider": 1,
+    "Apply": 2
+  },
+  "required_gates": {
+    "liveness": {
+      "path": "liveness.factor",
+      "min": 0,
+      "max": 1
+    },
+    "timeline": {
+      "path": "timeline.factor",
+      "min": 0,
+      "max": 1
+    }
+  },
+  "rules": [
+    {
+      "id": "G1",
+      "evidence_level": "book-backed",
+      "relation": "zero-gate-annihilation"
+    },
+    {
+      "id": "G2",
+      "evidence_level": "book-backed",
+      "relation": "vote-non-rescue"
+    },
+    {
+      "id": "G3",
+      "evidence_level": "book-backed",
+      "relation": "gate-monotonicity"
+    },
+    {
+      "id": "G4",
+      "evidence_level": "book-backed",
+      "relation": "gate-commutativity-for-arithmetic"
+    },
+    {
+      "id": "G5",
+      "evidence_level": "implementation-snapshot",
+      "relation": "role-permutation-independence"
+    },
+    {
+      "id": "G6",
+      "evidence_level": "verified-data",
+      "relation": "provenance-noninterference"
+    },
+    {
+      "id": "G7",
+      "evidence_level": "book-backed",
+      "relation": "override-isolation"
+    },
+    {
+      "id": "G8",
+      "evidence_level": "verified-data",
+      "relation": "fail-closed-evidence"
+    },
+    {
+      "id": "G9",
+      "evidence_level": "verified-data",
+      "relation": "trace-reconciliation"
+    },
+    {
+      "id": "G10",
+      "evidence_level": "implementation-snapshot",
+      "relation": "deterministic-decision-content"
+    }
+  ],
+  "implementation_snapshot": {
+    "contract_version": "1.0.0",
+    "weights": {
+      "sponsorship": 0.35,
+      "fit": 0.3,
+      "role_quality": 0
+    },
+    "apply_threshold": 0.3,
+    "consider_floor": 0.2,
+    "gate_zero": 0.05,
+    "unsettled": [
+      "weights.role_quality",
+      "consider_floor",
+      "gate_zero"
+    ]
+  },
+  "linked_artifacts": {
+    "recipe": "recipes/gateproof.md",
+    "card": "recipes/gateproof.card.md"
+  }
+}
