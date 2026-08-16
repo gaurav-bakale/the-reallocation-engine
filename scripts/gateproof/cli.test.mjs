@@ -703,6 +703,21 @@ const INVALID_LINKED_ARTIFACTS = [
       '# comment\u2029surprise: value\nstatus: DRAFT',
     ));
   }],
+  ['post-frontmatter inline scalar marker', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n--- body text\n\n#'));
+  }],
+  ['post-frontmatter flow collection marker', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n--- [a]\n\n#'));
+  }],
+  ['post-frontmatter tab content marker', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n...\tbody\n\n#'));
+  }],
+  ['post-frontmatter comment marker', 'recipes/gateproof.card.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n--- # next document\n\n#'));
+  }],
+  ['post-frontmatter end marker', 'recipes/gateproof.md', (artifactPath) => {
+    rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n...\n\n#'));
+  }],
   ['extra document delimiter', 'recipes/gateproof.card.md', (artifactPath) => {
     rewriteLinkedArtifact(artifactPath, (source) => source.replace('\n---\n\n#', '\n---\n---\n\n#'));
   }],

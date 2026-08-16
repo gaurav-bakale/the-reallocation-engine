@@ -49,7 +49,7 @@ const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]
 const YAML_RESERVED_PLAIN_SCALARS = new Set([
   'null', '~', 'true', 'false', 'yes', 'no', 'on', 'off',
 ]);
-const YAML_DOCUMENT_SEPARATOR_PATTERN = /^(?:---|\.\.\.)(?:$|[ \t]+(?:#.*)?$)/;
+const YAML_DOCUMENT_SEPARATOR_PATTERN = /^(?:---|\.\.\.)(?:$|[ \t])/;
 const REQUIRED_TOP_LEVEL_KEYS = [...TOP_LEVEL_KEYS];
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const APPROVED_ALLOWED_SOURCES = Object.freeze(['record', 'model-judgment', 'your-input']);

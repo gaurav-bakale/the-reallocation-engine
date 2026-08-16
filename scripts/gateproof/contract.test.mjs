@@ -271,13 +271,41 @@ test('linked-artifact parser returns typed complete lifecycle frontmatter', () =
 });
 
 test('linked-artifact parser preserves body text that is not a YAML document separator', () => {
-  for (const bodyLine of ['----', '--- body text', '---#not-a-comment', ' ---', '....', '... body text', '...\tbody']) {
+  for (const bodyLine of [
+    '----',
+    '---body',
+    '---#not-a-comment',
+    ' ---',
+    '....',
+    '...body',
+    '# Ordinary Markdown heading',
+    '- ordinary Markdown list item',
+  ]) {
     assert.equal(
       parseLinkedArtifactFrontmatter(`${VALID_LINKED_FRONTMATTER}${bodyLine}\n`, bodyLine).contract_version,
       '1.0.0',
     );
   }
 });
+
+const POST_FRONTMATTER_DOCUMENT_MARKERS = [
+  ['inline scalar', '--- body text'],
+  ['flow collection', '--- [a]'],
+  ['tab content', '...\tbody'],
+  ['comment', '--- # next document'],
+  ['end', '...'],
+];
+
+for (const [label, bodyLine] of POST_FRONTMATTER_DOCUMENT_MARKERS) {
+  test(`linked-artifact parser rejects a post-frontmatter YAML document marker followed by ${label}`, () => {
+    assert.throws(
+      () => parseLinkedArtifactFrontmatter(`${VALID_LINKED_FRONTMATTER}${bodyLine}\n`, label),
+      (error) => error?.code === 'INVALID_LINKED_ARTIFACT_FRONTMATTER'
+        && error?.reason === 'EXTRA_DOCUMENT_DELIMITER',
+      label,
+    );
+  });
+}
 
 test('linked-artifact parser rejects malformed complete lifecycle frontmatter and unsafe YAML scalars', () => {
   const invalidSources = [
