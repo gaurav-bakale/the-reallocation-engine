@@ -411,3 +411,10 @@ private emails, or sensitive application notes.
 - **Tests and inherited cleanup:** the direct contract/parser suite passed 21/21. The explicit copied-root drift matrix plus the inherited staging-cleanup/no-publication/same-run-retry regression passed 53/53. Full `npm run test:gateproof` passed 210/210.
 - **No-write and repository verification:** `npm run gateproof` exited 0 with zero G1-G10 violations and production fingerprint prefix `59aff9d536b1`; its final pre/post status snapshots were both 126 bytes with identical SHA-256 `50bad9ed8f75306e4fed1326641dec282909527a2cff5e863e2f06b8980cf6ac`, and `cmp` exited 0. Focused conformance passed 4/4. Conda-backed `npm run doctor` exited 0 with privacy clean and 47/47 lifecycle frontmatters. Conda-backed `npm run verify` exited 0 after 155/155 files conformed, the manifest check passed with four existing warnings, and the included no-write GateProof check exited 0 with the same fingerprint.
 - **Open human gate and environment notes:** no audit evidence pair or human attestation was created. Recipe/card remain `DRAFT`; finite synthetic conformance does not establish real-world truth or human adequacy. The existing Conda `requests` warning, optional Pandoc absence, and four manifest warnings did not affect exits.
+
+## 2026-08-16 — GateProof honest-run prediction (locked before audit)
+
+- **Scope:** prediction for the first stored `npm run gateproof:audit` honest run over the committed `gateproof-v1` fictional domain; no run result is recorded here.
+- **Mutation prediction:** `provenance-dropped` is the declared mutation most likely to survive because it targets trace metadata rather than the more direct gate arithmetic and rejection paths.
+- **Gate-as-vote prediction:** G1 (`zero-gate-annihilation`) should catch `gate-as-vote`: adding gate values permits a nonzero composite for the named strong-vote role when timeline is exactly zero, while the contract requires composite `0` and machine recommendation `Skip`.
+- **Open human gate:** this prediction does not clear adequacy; Gaurav Bakale must review the later immutable evidence pair and deliberate break.
