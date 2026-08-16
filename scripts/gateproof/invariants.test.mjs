@@ -234,7 +234,10 @@ test('G4 catches gate arithmetic that depends on gate position', () => {
 test('G4 compares numeric composites only, not asymmetric recommendations', () => {
   const asymmetricRecommendationAdapter = mutateIndependent('asymmetric-recommendation', (output, roles) => {
     output.roles.forEach((scored, index) => {
-      if (roles[index].liveness.factor < roles[index].timeline.factor) scored.machine_recommendation = 'Apply';
+      if (roles[index].liveness.factor < roles[index].timeline.factor) {
+        scored.machine_recommendation = 'Apply';
+        scored.recommendation = 'Apply';
+      }
     });
     return output;
   });

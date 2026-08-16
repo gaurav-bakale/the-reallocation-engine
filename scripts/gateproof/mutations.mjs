@@ -274,8 +274,8 @@ function provenanceDroppedAdapter({ roles }) {
       const gateProduct = multipliedGates(terms);
       const composite = voteSum(terms) * gateProduct;
       const output = scoredRole(role, terms, composite, recommendation(composite, terms.gates, contract), gateProduct);
-      output.trace.votes = output.trace.votes.map(({ source: _source, ...vote }) => vote);
-      output.trace.gates = output.trace.gates.map(({ source: _source, ...gate }) => gate);
+      output.trace.votes = output.trace.votes.map((vote) => ({ ...vote, source: '<dropped>' }));
+      output.trace.gates = output.trace.gates.map((gate) => ({ ...gate, source: '<dropped>' }));
       return output;
     }),
   };
@@ -318,9 +318,21 @@ export function runMutationChallenge({ contract, cases, mutations = MUTATIONS })
   validateMutationDeclarations(mutations);
   const witnesses = preflightWitnesses(contract, cases, mutations);
   return mutations.map((declaredMutation) => {
-    const evaluation = evaluateAdapter({ contract, cases, adapter: declaredMutation.adapter });
+    let evaluation;
+    try {
+      evaluation = evaluateAdapter({ contract, cases, adapter: declaredMutation.adapter });
+    } catch (error) {
+      throw harnessError('EVALUATOR_INTERNAL_ERROR', {
+        mutation_id: declaredMutation.id,
+        evaluator_error_code: typeof error?.code === 'string' ? error.code : 'UNSTABLE_ERROR',
+        evaluator_error_name: typeof error?.name === 'string' ? error.name : 'Error',
+      });
+    }
     if (evaluation.validation_observations.some((observation) => observation.rule_id === 'ADAPTER_OUTPUT')) {
-      throw harnessError('INVALID_ADAPTER_OUTPUT', { mutation_id: declaredMutation.id });
+      const details = [...new Set(evaluation.validation_observations
+        .filter((observation) => observation.rule_id === 'ADAPTER_OUTPUT')
+        .map((observation) => observation.validation_class))].sort();
+      throw harnessError('INVALID_ADAPTER_OUTPUT', { mutation_id: declaredMutation.id, details });
     }
     if (hasErrorCode(evaluation.violations, (code) => code === 'UNSTABLE_ERROR' || code === 'INVALID_ADAPTER_OUTPUT')) {
       throw harnessError('UNSTABLE_ADAPTER_ERROR', { mutation_id: declaredMutation.id });

@@ -101,7 +101,79 @@ function invoke(adapter, roles, profile = null) {
   }
 }
 
-function adapterOutputIssues(inputRoles, output) {
+function exactFactorSet(terms, expectedFactors) {
+  if (!Array.isArray(terms) || terms.some((term) => !isPlainObject(term) || typeof term.factor !== 'string')) return false;
+  const observed = terms.map((term) => term.factor);
+  return observed.length === expectedFactors.length
+    && new Set(observed).size === observed.length
+    && expectedFactors.every((factor) => observed.includes(factor));
+}
+
+function scoredRoleIssues(role, contract) {
+  const issues = [];
+  const recommendations = new Set(Object.keys(contract.recommendation_order));
+  const machineValid = recommendations.has(role.machine_recommendation);
+  const finalValid = recommendations.has(role.recommendation);
+  if (typeof role.composite !== 'number' || !Number.isFinite(role.composite)) issues.push('composite-not-finite');
+  if (!machineValid) issues.push('machine-recommendation-invalid');
+  if (!finalValid) issues.push('recommendation-invalid');
+
+  if (!Object.hasOwn(role, 'override')) {
+    issues.push('override-field-missing');
+  } else if (role.override === null) {
+    if (machineValid && finalValid && role.recommendation !== role.machine_recommendation) {
+      issues.push('recommendation-not-machine-without-override');
+    }
+  } else if (!isPlainObject(role.override)) {
+    issues.push('override-invalid');
+  } else {
+    const overrideDecisionValid = recommendations.has(role.override.decision);
+    if (!overrideDecisionValid) issues.push('override-decision-invalid');
+    if (typeof role.override.reason !== 'string' || !role.override.reason.trim()) issues.push('override-reason-invalid');
+    if (overrideDecisionValid && finalValid && role.recommendation !== role.override.decision) {
+      issues.push('recommendation-not-override-decision');
+    }
+  }
+
+  if (!isPlainObject(role.trace)) {
+    issues.push('trace-not-object');
+    return issues;
+  }
+  const expectedVotes = Object.keys(contract.implementation_snapshot.weights);
+  const expectedGates = Object.keys(contract.required_gates);
+  if (!exactFactorSet(role.trace.votes, expectedVotes)) issues.push('trace-vote-factor-set-mismatch');
+  if (!exactFactorSet(role.trace.gates, expectedGates)) issues.push('trace-gate-factor-set-mismatch');
+  if (Array.isArray(role.trace.votes)) {
+    for (const vote of role.trace.votes) {
+      if (!isPlainObject(vote)) {
+        issues.push('trace-vote-not-object');
+        continue;
+      }
+      for (const field of ['value', 'weight', 'contribution']) {
+        if (typeof vote[field] !== 'number' || !Number.isFinite(vote[field])) issues.push(`trace-vote-${field}-not-finite`);
+      }
+      if (typeof vote.source !== 'string' || !vote.source.trim()) issues.push('trace-vote-source-invalid');
+    }
+  }
+  if (Array.isArray(role.trace.gates)) {
+    for (const gate of role.trace.gates) {
+      if (!isPlainObject(gate)) {
+        issues.push('trace-gate-not-object');
+        continue;
+      }
+      if (typeof gate.multiplier !== 'number' || !Number.isFinite(gate.multiplier)) {
+        issues.push('trace-gate-multiplier-not-finite');
+      }
+      if (typeof gate.source !== 'string' || !gate.source.trim()) issues.push('trace-gate-source-invalid');
+    }
+  }
+  if (typeof role.trace.vote_sum !== 'number' || !Number.isFinite(role.trace.vote_sum)) issues.push('trace-vote-sum-not-finite');
+  if (typeof role.trace.gate_product !== 'number' || !Number.isFinite(role.trace.gate_product)) issues.push('trace-gate-product-not-finite');
+  if (typeof role.trace.arithmetic !== 'string' || !role.trace.arithmetic.trim()) issues.push('trace-arithmetic-invalid');
+  return issues;
+}
+
+function adapterOutputIssues(inputRoles, output, contract) {
   if (!isPlainObject(output)) return ['output-not-object'];
   if (!Array.isArray(output.roles)) return ['roles-not-array'];
   const issues = [];
@@ -110,7 +182,10 @@ function adapterOutputIssues(inputRoles, output) {
   const outputIds = [];
   for (const role of output.roles) {
     if (!isPlainObject(role) || typeof role.role_id !== 'string' || !role.role_id.trim()) issues.push('invalid-role-id');
-    else outputIds.push(role.role_id);
+    else {
+      outputIds.push(role.role_id);
+      issues.push(...scoredRoleIssues(role, contract));
+    }
   }
   if (new Set(outputIds).size !== outputIds.length) issues.push('duplicate-role-id');
   const expectedSet = new Set(expectedIds);
@@ -120,7 +195,7 @@ function adapterOutputIssues(inputRoles, output) {
   return [...new Set(issues)].sort();
 }
 
-function outputValidatedAdapter(adapter, validationObservations, adapterErrors) {
+function outputValidatedAdapter(adapter, contract, validationObservations, adapterErrors) {
   let invocationNumber = 0;
   return (args) => {
     invocationNumber += 1;
@@ -138,7 +213,7 @@ function outputValidatedAdapter(adapter, validationObservations, adapterErrors) 
       }
       throw error;
     }
-    const issues = adapterOutputIssues(args.roles, output);
+    const issues = adapterOutputIssues(args.roles, output, contract);
     if (issues.length) {
       for (const validationClass of issues) {
         validationObservations.push({
@@ -498,7 +573,7 @@ export function evaluateAdapter({ contract, adapter, cases }) {
   const violations = [];
   const validationObservations = [];
   const adapterErrors = [];
-  const checkedAdapter = outputValidatedAdapter(adapter, validationObservations, adapterErrors);
+  const checkedAdapter = outputValidatedAdapter(adapter, contract, validationObservations, adapterErrors);
   const coveredPairs = pairedCoverage(contract, cases.pairs, observations, violations);
   const pairsFor = (ruleId) => coveredPairs.get(ruleId) ?? [];
 

@@ -129,6 +129,63 @@ test('malformed adapter output is a stable harness error, never a semantic kill'
   );
 });
 
+test('identity-preserving null decisions and empty trace are a harness error, never a semantic kill', () => {
+  const nullDecisionAdapter = {
+    id: 'null-decisions-empty-trace',
+    adapter: ({ roles }) => ({
+      roles: roles.map((role) => ({
+        role_id: role.role_id,
+        composite: null,
+        machine_recommendation: null,
+        recommendation: null,
+        override: null,
+        trace: { votes: [], gates: [] },
+      })),
+    }),
+    targeted_rules: ['G1'],
+  };
+
+  assert.throws(
+    () => runMutationChallenge({ ...context, mutations: [nullDecisionAdapter] }),
+    isHarnessError('INVALID_ADAPTER_OUTPUT'),
+  );
+});
+
+test('identity-only scored roles are a harness error, never a semantic kill', () => {
+  const identityOnlyAdapter = {
+    id: 'identity-only',
+    adapter: ({ roles }) => ({ roles: roles.map((role) => ({ role_id: role.role_id })) }),
+    targeted_rules: ['G1'],
+  };
+
+  assert.throws(
+    () => runMutationChallenge({ ...context, mutations: [identityOnlyAdapter] }),
+    isHarnessError('INVALID_ADAPTER_OUTPUT'),
+  );
+});
+
+test('evaluator-internal canonicalization errors become deterministic harness errors', () => {
+  const undefinedExtraAdapter = {
+    id: 'undefined-extra',
+    adapter: ({ roles, profile }) => {
+      const output = productionPassThrough({ roles, profile });
+      output.roles.forEach((role) => { role.undefined_extra = undefined; });
+      return output;
+    },
+    targeted_rules: ['G5'],
+  };
+
+  assert.throws(
+    () => runMutationChallenge({ ...context, mutations: [undefinedExtraAdapter] }),
+    (error) => (
+      error?.code === 'MUTATION_HARNESS_ERROR'
+      && error?.reason === 'EVALUATOR_INTERNAL_ERROR'
+      && error?.evaluator_error_code === 'UNSTABLE_ERROR'
+      && error?.evaluator_error_name === 'TypeError'
+    ),
+  );
+});
+
 test('an unstable error on only a targeted witness is a harness error, never a semantic kill', () => {
   const unstableOnOverride = {
     id: 'unstable-on-override',
