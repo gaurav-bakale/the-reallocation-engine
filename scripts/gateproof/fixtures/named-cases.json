@@ -1,0 +1,66 @@
+[
+  {
+    "role_id": "named-ch11-proven-sponsor",
+    "company": "Meridian BioSystems",
+    "title": "Data Scientist",
+    "sponsorship": { "p": 0.9, "tier": "Proven", "source": "record" },
+    "fit": { "p": 0.7, "source": "model-judgment" },
+    "role_quality": { "p": 0.8, "source": "record" },
+    "liveness": { "factor": 1, "source": "record" },
+    "timeline": { "factor": 0.85, "source": "your-input" }
+  },
+  {
+    "role_id": "named-ch11-non-sponsor",
+    "company": "Civic Consumer Labs",
+    "title": "Data Scientist",
+    "sponsorship": { "p": 0, "tier": "None", "source": "record" },
+    "fit": { "p": 0.7, "source": "model-judgment" },
+    "role_quality": { "p": 0.8, "source": "record" },
+    "liveness": { "factor": 1, "source": "record" },
+    "timeline": { "factor": 0.85, "source": "your-input" }
+  },
+  {
+    "role_id": "named-ghost-posting",
+    "company": "Northstar Analytics Cooperative",
+    "title": "Machine Learning Engineer",
+    "sponsorship": { "p": 1, "tier": "Proven", "source": "record" },
+    "fit": { "p": 1, "source": "model-judgment" },
+    "role_quality": { "p": 1, "source": "record" },
+    "liveness": { "factor": 0, "source": "record" },
+    "timeline": { "factor": 1, "source": "your-input" }
+  },
+  {
+    "role_id": "named-ch16-impossible-timeline",
+    "company": "Fable Robotics",
+    "title": "Research Data Engineer",
+    "sponsorship": { "p": 1, "tier": "Proven", "source": "record" },
+    "fit": { "p": 1, "source": "model-judgment" },
+    "role_quality": { "p": 1, "source": "record" },
+    "liveness": { "factor": 1, "source": "record" },
+    "timeline": { "factor": 0, "source": "your-input" }
+  },
+  {
+    "role_id": "named-documented-override",
+    "company": "Juniper Transit Studio",
+    "title": "Operations Analyst",
+    "sponsorship": { "p": 0.2, "tier": "Possible", "source": "record" },
+    "fit": { "p": 0.4, "source": "model-judgment" },
+    "role_quality": { "p": 0.6, "source": "record" },
+    "liveness": { "factor": 1, "source": "record" },
+    "timeline": { "factor": 0.9, "source": "your-input" },
+    "override": {
+      "decision": "Apply",
+      "reason": "A fictional hiring lead confirmed that this fictional team is actively interviewing this week."
+    }
+  },
+  {
+    "role_id": "named-soft-timeline-above-threshold",
+    "company": "Lantern Materials",
+    "title": "Applied Data Scientist",
+    "sponsorship": { "p": 0.9, "tier": "Proven", "source": "record" },
+    "fit": { "p": 0.9, "source": "model-judgment" },
+    "role_quality": { "p": 0.9, "source": "record" },
+    "liveness": { "factor": 1, "source": "record" },
+    "timeline": { "factor": 0.55, "source": "your-input" }
+  }
+]

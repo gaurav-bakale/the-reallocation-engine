@@ -191,3 +191,14 @@ private emails, or sensitive application notes.
 - **Verified vs inferred:** `pay` = record; `client_trust` + `liveness` = neutral defaults (not verified); `ai_fit` = heuristic model-judgment (heaviest weight 0.45); `time_fit` = parsed (mis-fired).
 - **Defects found:** (1) loose deadline parser → false 0-day gates; (2) `ai_fit` over-rates and no counter-signal on this source → over-applies (Head of Sales / QA Rater / Writer scored Apply).
 - **Stage:** RUNNABLE-SAMPLE. Open `[TODO]`: live Upwork pull, real `ai_fit` Claude call, effort model, weight tuning. Mode file `recipes/freelance-gig-triage.md`; write-ups under `assignments/submissions/gaurav-bakale/`. Private outputs gitignored; not committed.
+
+## 2026-08-16 — GateProof Task 4 deterministic black-box invariant evaluator
+
+- **Inputs:** approved GateProof v2 design, Task 4 brief, `recipes/contracts/role-scorer-gates.v1.json`, Chapters 11/16, and the scorer's public adapter boundary. Synthetic fixtures only; no private ATS or applicant data.
+- **Artifacts:** `scripts/gateproof/fixtures/named-cases.json`, `scripts/gateproof/cases.mjs`, `scripts/gateproof/invariants.mjs`, and `scripts/gateproof/invariants.test.mjs`.
+- **TDD:** initial focused run failed with expected `ERR_MODULE_NOT_FOUND`; later red-first checks exposed missing two-gate invalid coverage and a self-consistent trace that omitted a required gate before the minimum fixes.
+- **Domain:** 6 fictional named roles; 438 sorted base roles; 48 sorted relation pairs; case-definition SHA-256 `66da66e56b419e1a08e37ceacd659464f2567a6acc3083ef7932111d6b1151d5`.
+- **Commands:** `node --test scripts/gateproof/invariants.test.mjs scripts/score/role-scorer.test.mjs`; `node scripts/conformance.mjs scripts/gateproof scripts/score`.
+- **Result:** 38/38 focused tests passed; 11/11 files conformed. Production adapter showed no declared G1–G10 violation over this finite domain; injected faulty adapters were detected by their targeted relations.
+- **Environment blocker:** broader `npm run verify` and standalone manifest check stopped because the active Python environment lacks the `yaml` module needed to parse `metadata.yaml` / `.ai/manifest.yaml`; no dependency installation was attempted. The requested targeted conformance was unaffected.
+- **Open:** human adequacy remains a hard gate. Task 5 mutation catalog/challenge and later evidence assembly are outside this run.
